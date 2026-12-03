@@ -829,6 +829,10 @@ make edit OUT=./edits/clip                                       # докача�
 make reel ARGS="help"                                                   # список команд
 make reel ARGS="transcribe -in edits/clip/src.mov -out edits/clip"     # transcript.json, levels.json, source.json
 make reel ARGS="validate -cut edits/clip/v1/cut.json"                  # проверка решения агента; ошибки — код 1
+make reel ARGS="measure -dir edits/clip/v1"                            # measure.json: громкость, паузы, стыки, лаг текстов, свет
+make reel ARGS="retranscribe -dir edits/clip/v1"                       # retranscribe.json: Whisper по рилс против задуманного (платно)
+make reel ARGS="frames -dir edits/clip/v1 [-at 12.5,30]"               # листы кадров в v1/frames/ (joints, text, overview, extra)
+make reel ARGS="frames -dir edits/clip -at 12.5,40.2"                  # кадры исходника (нет timeline.json) → edits/clip/look/
 ```
 
 `transcribe` не перезаписывает готовый `transcript.json` (id слов общие для всех кругов): без `-force` досчитывает
@@ -836,7 +840,12 @@ make reel ARGS="validate -cut edits/clip/v1/cut.json"                  # про�
 Коды выхода: 0 — успех, 1 — `cut.json` невалиден, 2 — ошибка командной строки, 3 — сбой команды (нет файлов,
 ffmpeg, Whisper).
 
-`render`, `measure`, `retranscribe` и `frames` пока отвечают «not implemented yet» (задачи W1.2/W1.3).
+`measure`, `retranscribe` и `frames` (W1.3) — объективные данные для контролёра; читают `reel.mp4`, `timeline.json` и
+`cut.json` круга и `levels.json`/`transcript.json` из родительского каталога. Порог речи рилс в `measure` — порог
+исходника, сдвинутый на разницу громкости рилс и исходника (у рилс сжаты паузы, и его собственная статистика завышает
+порог); без них — по уровням рилс. `retranscribe` нужен `OPENAI_API_KEY`. `frames` подписывает кадры шрифтом из
+`assets/fonts` (`SUBTITLES_FONTS_DIR`); без drawtext в ffmpeg — кадры без подписей и предупреждение; пути листов — в stdout.
+`render` пока отвечает «not implemented yet» (задача W1.2).
 
 ## Разработка
 

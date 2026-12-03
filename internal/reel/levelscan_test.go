@@ -1,0 +1,176 @@
+package reel
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+
+	"github.com/Prokud1n/ai-agents/internal/providers/ffmpeg"
+)
+
+const (
+	quiet  = -70.0
+	speech = -20.0
+	thr    = -40.0
+)
+
+// levelsOf builds 10 ms levels: the runs alternate quiet and speech, starting with quiet, each the given number of
+// windows.
+func levelsOf(runs ...int) *ffmpeg.Levels {
+	var db []float64
+
+	level := quiet
+	for _, n := range runs {
+		for range n {
+			db = append(db, level)
+		}
+
+		if level == quiet {
+			level = speech
+		} else {
+			level = quiet
+		}
+	}
+
+	return &ffmpeg.Levels{Window: ffmpeg.LevelWindow, DB: db}
+}
+
+func TestFindPauses(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		input    *ffmpeg.Levels
+		expected []MeasurePause
+	}{
+		{name: "no levels", expected: []MeasurePause{}},
+		{name: "silence at the edges is not a pause", input: levelsOf(50, 100, 80), expected: []MeasurePause{}},
+		{name: "a short gap is not a pause", input: levelsOf(10, 50, 20, 50), expected: []MeasurePause{}},
+		{
+			name: "a long gap is", input: levelsOf(10, 50, 40, 50, 10),
+			expected: []MeasurePause{{ReelStart: 0.6, ReelEnd: 1.0, Length: 0.4}},
+		},
+		{
+			name: "a click does not break a pause", input: levelsOf(10, 50, 20, 2, 20, 50),
+			expected: []MeasurePause{{ReelStart: 0.6, ReelEnd: 1.02, Length: 0.42}},
+		},
+		{
+			name: "two pauses", input: levelsOf(0, 30, 30, 30, 70, 30),
+			expected: []MeasurePause{{ReelStart: 0.3, ReelEnd: 0.6, Length: 0.3}, {ReelStart: 0.9, ReelEnd: 1.6, Length: 0.7}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.expected, FindPauses(tt.input, thr, MinPause))
+		})
+	}
+}
+
+func TestJointLevels(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name           string
+		input          *ffmpeg.Levels
+		at             float64
+		expectedBefore float64
+		expectedAfter  float64
+	}{
+		{name: "in a silence", input: levelsOf(100, 50), at: 0.5, expectedBefore: quiet, expectedAfter: quiet},
+		{name: "speech right after", input: levelsOf(50, 50), at: 0.48, expectedBefore: quiet, expectedAfter: speech},
+		{name: "speech right before", input: levelsOf(0, 50, 50), at: 0.52, expectedBefore: speech, expectedAfter: quiet},
+		{name: "speech beyond the reach", input: levelsOf(50, 50), at: 0.46, expectedBefore: quiet, expectedAfter: quiet},
+		{name: "past the end", input: levelsOf(10), at: 0.5, expectedBefore: silentLevel, expectedAfter: silentLevel},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			before, after := JointLevels(tt.input, tt.at, JointReach)
+
+			assert.InDelta(t, tt.expectedBefore, before, 1e-9)
+			assert.InDelta(t, tt.expectedAfter, after, 1e-9)
+		})
+	}
+}
+
+func TestSoundOnset(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		input     *ffmpeg.Levels
+		at        float64
+		notBefore float64
+		expected  float64
+		found     bool
+	}{
+		{name: "the sound starts later than Whisper says", input: levelsOf(112, 50), at: 1.0, expected: 1.12, found: true},
+		{name: "the sound starts earlier", input: levelsOf(90, 50), at: 1.0, expected: 0.9, found: true},
+		{name: "no sound within the reach", input: levelsOf(140, 50), at: 1.0},
+		{name: "speech goes on from the word before", input: levelsOf(10, 200), at: 1.0, notBefore: 0.9},
+		{name: "speech from the start of the reel", input: levelsOf(0, 200), at: 0.1, expected: 0, found: true},
+		{name: "no levels", at: 1.0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, ok := SoundOnset(tt.input, thr, tt.at, tt.notBefore, OnsetReach)
+
+			assert.Equal(t, tt.found, ok)
+			assert.InDelta(t, tt.expected, got, 1e-9)
+		})
+	}
+}
+
+func TestSpeechThreshold(t *testing.T) {
+	t.Parallel()
+
+	sourceLevels := &Levels{Threshold: -38, Contrast: true}
+	sourceLoudness := &ffmpeg.Loudness{Integrated: -24}
+	reelLoudness := &ffmpeg.Loudness{Integrated: -15}
+
+	tests := []struct {
+		name           string
+		levels         *Levels
+		sourceLoudness *ffmpeg.Loudness
+		reel           *ffmpeg.Levels
+		expected       float64
+		expectedSource ThresholdSource
+	}{
+		{
+			name: "the source threshold moved by the gain", levels: sourceLevels, sourceLoudness: sourceLoudness,
+			expected: -29, expectedSource: SourceShiftedThreshold,
+		},
+		{
+			name: "no source loudness: counted on the reel", levels: sourceLevels, reel: levelsOf(100, 100),
+			expected: -50, expectedSource: ReelThreshold,
+		},
+		{
+			name: "the source has no contrast", levels: &Levels{}, sourceLoudness: sourceLoudness, reel: levelsOf(100, 100),
+			expected: -50, expectedSource: ReelThreshold,
+		},
+		{name: "nothing to count on", expectedSource: NoThreshold},
+		{
+			name: "the reel has no contrast", reel: &ffmpeg.Levels{Window: ffmpeg.LevelWindow, DB: []float64{-30, -31, -30}},
+			expectedSource: NoThreshold,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, source := SpeechThreshold(tt.levels, tt.sourceLoudness, reelLoudness, tt.reel)
+
+			assert.Equal(t, tt.expectedSource, source)
+			assert.InDelta(t, tt.expected, got, 1e-9)
+		})
+	}
+}

@@ -32,6 +32,7 @@ make kb-ingest KB_PATH=./kb/brand KB_KIND=brand         # база знаний 
 make transcribe ARGS="-in video.mp4"                    # нужен ffmpeg и OPENAI_API_KEY
 make subtitles ARGS="-in video.mp4 -transcript result.json -out reel.mp4"  # субтитры; нужен ffmpeg с libass
 make reel ARGS="transcribe -in edits/x/src.mov -out edits/x"   # инструменты Монтажёра W1 (help — список команд)
+make reel ARGS="measure -dir edits/x/v1"                        # measure.json; так же retranscribe, frames [-at T,…]
 FFMPEG_TESTS_REQUIRED=1 go test -run TestBurnSubtitlesWithFFmpeg ./internal/subtitles/  # рендер субтитров
 INTEGRATION=1 go test -run TestIntegrationPipeline ./internal/mediaworker/  # конвейер Монтажёра на ffmpeg, без Redis/S3
 docker compose logs -f media-worker                     # шаги монтажа (step done) с секундами
@@ -59,7 +60,7 @@ make edit FILE=/путь/видео.mov [CAPTION=…] [OUT=./edits/x]  # Мон�
 | `cmd/transcribe` | `internal/transcribe.go` | ffmpeg + whisper + transcription; логи в stderr, JSON в stdout |
 | `cmd/roughcut` | `internal/roughcut.go` | ffmpeg + whisper + transcription + roughcut; логи в stderr, файлы в `-out` |
 | `cmd/subtitles` | `internal/subtitles.go` | ffmpeg + subtitles (ASS через libass, шрифты `assets/fonts`); логи в stderr; код выхода 2 — подмена шрифта |
-| `cmd/reel` (`make reel`) | `internal/reel.go: reelOptions` + `internal/reel_<команда>.go: DeclareReel<Команда>Options` | `reel <команда>`: `transcribe` (`reel_transcribe.go`) — ffmpeg + whisper + transcription + `reel.PrepareModule`; `validate` — без fx; `render`/`measure`/`retranscribe`/`frames` — заглушки W1.2/W1.3; логи в stderr, сводка в stdout; коды выхода: 1 — cut.json невалиден, 2 — командная строка, 3 — сбой |
+| `cmd/reel` (`make reel`) | `internal/reel.go: reelOptions` + `internal/reel_<команда>.go: DeclareReel<Команда>Options` | `reel <команда>`: `transcribe` (`reel_transcribe.go`) — ffmpeg + whisper + transcription + `reel.PrepareModule`; `validate` — без fx; `measure`/`frames` (`reel_measure.go`, `reel_frames.go`) — ffmpeg + `reel.MeasureModule`/`FramesModule` (конфиг `ParseSubtitlesCommand`), `retranscribe` — как `transcribe` + `reel.RetranscribeModule`; `render` — заглушка W1.2; логи в stderr, сводка в stdout; коды выхода: 1 — cut.json невалиден, 2 — командная строка, 3 — сбой |
 | `cmd/media-worker` (сервис `media-worker`) | `internal/mediaworker.go: DeclareMediaWorkerOptions` | redis + s3 + media + ffmpeg + whisper + transcription + roughcut + subtitles + editjob + mediaworker; **без** gateway, anthropic, postgres (проверяет `TestMediaWorkerHasNoAppSecrets`); `media-worker healthcheck` — свежесть heartbeat-файла |
 | `cmd/edit-local` (`make edit`) | `internal/editlocal.go: DeclareEditLocalOptions` | то же, что `agent-run`, + redis + s3 + media + editjob + editlocal (`editor.Executor` с моделью, «Техничка» — в лог); **без** gateway, tasks, teamchat и HTTP (`TestEditLocalHasNoTelegram`); логи в stderr, сводка в stdout |
 | `cmd/migrate` | вне fx (`internal/migrator`) | — |
@@ -667,6 +668,21 @@ transcript.json сразу → luma; существующий transcript.json н
 `internal/reel_<команда>.go` с `DeclareReel<Команда>Options` из `reelOptions(...)` и только нужных модулей (свой
 `reel.…Module` в своём файле), `main.go` не меняется.
 `roughcut.LevelStats`/`SpeechThreshold`/`HasLevelContrast` экспортированы для `levels.json` (поведение склейки то же).
+- reel measure/retranscribe/frames (W1.3) — данные контролёра, решений нет. `Measurer` (`measure.go`, чистые функции —
+  `levelscan.go`): `reel.SpeechThreshold` — порог `levels.json`, сдвинутый на громкость рилс − громкость исходника
+  (`transcript.json`), иначе по уровням рилс (`roughcut.LevelStats`), без контраста — `NoThreshold` (пауз нет,
+  `speech_at_cut` false, начало слова — по Whisper); `FindPauses` — тишина > `MinPause` 0,25 с между первым и последним
+  окном речи, щелчок ≤ 2 окон её не рвёт; `JointLevels` — максимум окон ±`JointReach` 30 мс; `SoundOnset` — подъём
+  звука у начала слова ±`OnsetReach` 0,3 с, не раньше конца слова перед ним (речь без провала — по Whisper); лаг
+  субтитра — по `cut.subtitles[i].from` с его `part` (тизер повторяет слова), заголовка — по `at`; громкость —
+  `ffmpeg.Runner.MeasureLoudness`. `Retranscriber` (`retranscribe.go`, `align.go`): Whisper по reel.mp4 после чтения
+  файлов; `Normalize` (строчные, ё→е, дефисы — пробелы, без пунктуации), выравнивание — Левенштейн по токенам, замена
+  стоит 2·(1 − сходство символов), `match` — доля совпавших задуманных, `near_joint` ≤ 0,5 с. `Framer` (`frames.go`,
+  `sheet.go`): `ffmpeg.Runner.Frame` — кадр RGB24 360×640 (pad, тонмаппинг HDR, подпись drawtext шрифтом по имени —
+  ffmpeg запускается в каталоге шрифтов, текст подписи — только `[A-Za-z0-9 .,+#()-]`), лист собирается в Go (≤ 6
+  колонок, ≤ 2400 px, стыки — парами, ≤ 24 пары на лист); без drawtext или шрифта — без подписей с предупреждением.
+  Проверка с ffmpeg — `TestMeasureWithFFmpeg`, `TestFramesOfRoundWithFFmpeg`, `TestFramesOfSourceWithFFmpeg`,
+  `ffmpeg.TestRunnerFrameAndLoudness`.
 
 ### База знаний
 
