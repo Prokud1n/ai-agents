@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   extra and changed words with the nearest joint). `reel frames -dir DIR [-at …]` makes contact sheets with captions:
   the joints (a frame before and after each), the texts, every 4 s and the extra moments of a round in `frames/`, or
   the moments of the source in `DIR/look/` when the directory has no timeline.
+- Editor workflow prototype on Claude Code agents (W1.4): `/reel <video> [caption]` and `/reel-fix <slug> <revision>`
+  (`.claude/commands/`) run up to 3 (fix: 2) rounds of the `reel-editor` subagent (writes `vN/brief.md` and
+  `vN/cut.json`, validates it with `reel validate`), `reel render`, `reel measure`/`retranscribe`/`frames` and the
+  independent `reel-critic` subagent (reads the measurements and frames but not the editor's brief, writes
+  `vN/review.md` with APPROVED or CHANGES); `edits/<slug>/report.md` names the best version and the rounds. The
+  trainer's style, the critic's rubric and the `cut.json` format for the agents are in `workflow/editor/`.
 - Editor workflow tools (W1.0): `cmd/reel` (`make reel ARGS="…"`), one binary with the commands `transcribe`,
   `validate`, `render`, `measure`, `retranscribe`, `frames` (the last four answer «not implemented yet» until W1.2/W1.3).
   `reel transcribe -in SRC -out DIR` writes `transcript.json` (the Whisper transcript with the loudness of the source,

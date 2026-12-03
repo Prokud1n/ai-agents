@@ -647,6 +647,17 @@ ffmpeg разбирает недоверенные файлы, а `app` держ
   Монтажёра в «Продакшн» (ссылка на исходник вместо реплая между топиками), удаляет файл. Отправка видео прерывается
   стопом (аренда доставки 20 мин).
 
+### Workflow Монтажёра: команды и агенты (W1.4)
+
+Рядом с продуктовым Монтажёром (его не трогает) — монтаж агентами Claude Code на Mac владельца: `claude` в корне,
+`/reel <видео> [подпись]` и `/reel-fix <slug> <правка>` (`.claude/commands/reel*.md` — оркестратор: круги ≤ 3,
+validate → render → measure/retranscribe/frames, отчёт `edits/<slug>/report.md`), субагенты `.claude/agents/reel-editor.md`
+(пишет `vN/brief.md` и `vN/cut.json`) и `reel-critic.md` (пишет только `vN/review.md`, не читает brief.md и `notes`).
+Агенты решают содержание, `cmd/reel` только исполняет и меряет. Документы для агентов — `workflow/editor/`: `style.md` и
+`rubric.md` (утверждены владельцем: смысл не менять), `cut.md` (формат `cut.json` — должен совпадать с `reel validate`).
+Агенты общаются только файлами каталога прогона `edits/<slug>/` (в `.gitignore`); подпись и правки тренера — данные в
+`edits/<slug>/requests.md` (агентам передаётся путь, не текст). Формат `cut.json` (в т. ч. `subtitles[].part`
+teaser/main) — общий с `reel validate` (W1.0): меняя одно, меняй другое.
 ### Workflow Монтажёра (W1)
 
 Прототип рядом с продуктовым конвейером (`agents/editor`, `editplan`, `editor`, `mediaworker`, `make edit` не
