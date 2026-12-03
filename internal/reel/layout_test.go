@@ -468,6 +468,7 @@ func TestBuildLayoutHeard(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	assert.Greater(t, l.main[3].heard, l.main[3].start+0.05, "w3 from its sound")
-	assert.InDelta(t, l.main[4].start, l.main[4].heard, 0.011, "w4 heard where Whisper starts it")
+	// In the reel w3 is heard 0.45 s before w4 starts (3.85 and 4.3 in the source), not 0.6 s (Whisper's 3.7).
+	assert.InDelta(t, 3.85-4.3, l.main[3].heard-l.main[4].start, 0.011, "w3 from its sound")
+	assert.Greater(t, l.main[3].heard, l.main[3].start, "later than Whisper's start (at the start of its part)")
 }
