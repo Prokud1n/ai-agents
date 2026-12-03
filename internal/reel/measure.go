@@ -184,7 +184,7 @@ func (s *soundScan) joints(joints []TimelineJoint) []MeasureJoint {
 }
 
 // onset is the start of the sound of the word in the reel; its start by Whisper if the levels do not show it.
-func (s *soundScan) onset(w reelWord) float64 {
+func (s *soundScan) onset(w spokenWord) float64 {
 	if !s.on {
 		return w.ReelStart
 	}
@@ -229,7 +229,7 @@ func (s *soundScan) titles(t *Timeline, cut *Cut) []MeasureTitle {
 }
 
 // lag is the start of a text minus the onset of the sound of its word; 0 if the word is not in the reel.
-func (s *soundScan) lag(words map[wordKey]reelWord, key wordKey, start float64) float64 {
+func (s *soundScan) lag(words map[wordKey]spokenWord, key wordKey, start float64) float64 {
 	w, ok := words[key]
 	if !ok {
 		return 0
@@ -255,20 +255,20 @@ type wordKey struct {
 	id   string
 }
 
-// reelWord is a word of the timeline with the end of the word before it in the reel (prevEnd; 0 for the first).
-type reelWord struct {
+// spokenWord is a word of the timeline with the end of the word before it in the reel (prevEnd; 0 for the first).
+type spokenWord struct {
 	TimelineWord
 
 	prevEnd float64
 }
 
 // indexReelWords indexes the words of the timeline by their part kind and id (the first, if repeated).
-func indexReelWords(t *Timeline) map[wordKey]reelWord {
+func indexReelWords(t *Timeline) map[wordKey]spokenWord {
 	words := make([]TimelineWord, len(t.Words))
 	copy(words, t.Words)
 	sort.SliceStable(words, func(i, j int) bool { return words[i].ReelStart < words[j].ReelStart })
 
-	index := make(map[wordKey]reelWord, len(words))
+	index := make(map[wordKey]spokenWord, len(words))
 	prevEnd := 0.0
 
 	for _, w := range words {
@@ -279,7 +279,7 @@ func indexReelWords(t *Timeline) map[wordKey]reelWord {
 
 		key := wordKey{part: kind, id: w.ID}
 		if _, ok := index[key]; !ok {
-			index[key] = reelWord{TimelineWord: w, prevEnd: prevEnd}
+			index[key] = spokenWord{TimelineWord: w, prevEnd: prevEnd}
 		}
 
 		prevEnd = w.ReelEnd

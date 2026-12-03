@@ -14,9 +14,9 @@ const (
 	thr    = -40.0
 )
 
-// levelsOf builds 10 ms levels: the runs alternate quiet and speech, starting with quiet, each the given number of
+// levelRuns builds 10 ms levels: the runs alternate quiet and speech, starting with quiet, each the given number of
 // windows.
-func levelsOf(runs ...int) *ffmpeg.Levels {
+func levelRuns(runs ...int) *ffmpeg.Levels {
 	var db []float64
 
 	level := quiet
@@ -44,18 +44,18 @@ func TestFindPauses(t *testing.T) {
 		expected []MeasurePause
 	}{
 		{name: "no levels", expected: []MeasurePause{}},
-		{name: "silence at the edges is not a pause", input: levelsOf(50, 100, 80), expected: []MeasurePause{}},
-		{name: "a short gap is not a pause", input: levelsOf(10, 50, 20, 50), expected: []MeasurePause{}},
+		{name: "silence at the edges is not a pause", input: levelRuns(50, 100, 80), expected: []MeasurePause{}},
+		{name: "a short gap is not a pause", input: levelRuns(10, 50, 20, 50), expected: []MeasurePause{}},
 		{
-			name: "a long gap is", input: levelsOf(10, 50, 40, 50, 10),
+			name: "a long gap is", input: levelRuns(10, 50, 40, 50, 10),
 			expected: []MeasurePause{{ReelStart: 0.6, ReelEnd: 1.0, Length: 0.4}},
 		},
 		{
-			name: "a click does not break a pause", input: levelsOf(10, 50, 20, 2, 20, 50),
+			name: "a click does not break a pause", input: levelRuns(10, 50, 20, 2, 20, 50),
 			expected: []MeasurePause{{ReelStart: 0.6, ReelEnd: 1.02, Length: 0.42}},
 		},
 		{
-			name: "two pauses", input: levelsOf(0, 30, 30, 30, 70, 30),
+			name: "two pauses", input: levelRuns(0, 30, 30, 30, 70, 30),
 			expected: []MeasurePause{{ReelStart: 0.3, ReelEnd: 0.6, Length: 0.3}, {ReelStart: 0.9, ReelEnd: 1.6, Length: 0.7}},
 		},
 	}
@@ -79,11 +79,11 @@ func TestJointLevels(t *testing.T) {
 		expectedBefore float64
 		expectedAfter  float64
 	}{
-		{name: "in a silence", input: levelsOf(100, 50), at: 0.5, expectedBefore: quiet, expectedAfter: quiet},
-		{name: "speech right after", input: levelsOf(50, 50), at: 0.48, expectedBefore: quiet, expectedAfter: speech},
-		{name: "speech right before", input: levelsOf(0, 50, 50), at: 0.52, expectedBefore: speech, expectedAfter: quiet},
-		{name: "speech beyond the reach", input: levelsOf(50, 50), at: 0.46, expectedBefore: quiet, expectedAfter: quiet},
-		{name: "past the end", input: levelsOf(10), at: 0.5, expectedBefore: silentLevel, expectedAfter: silentLevel},
+		{name: "in a silence", input: levelRuns(100, 50), at: 0.5, expectedBefore: quiet, expectedAfter: quiet},
+		{name: "speech right after", input: levelRuns(50, 50), at: 0.48, expectedBefore: quiet, expectedAfter: speech},
+		{name: "speech right before", input: levelRuns(0, 50, 50), at: 0.52, expectedBefore: speech, expectedAfter: quiet},
+		{name: "speech beyond the reach", input: levelRuns(50, 50), at: 0.46, expectedBefore: quiet, expectedAfter: quiet},
+		{name: "past the end", input: levelRuns(10), at: 0.5, expectedBefore: silentLevel, expectedAfter: silentLevel},
 	}
 
 	for _, tt := range tests {
@@ -109,11 +109,11 @@ func TestSoundOnset(t *testing.T) {
 		expected  float64
 		found     bool
 	}{
-		{name: "the sound starts later than Whisper says", input: levelsOf(112, 50), at: 1.0, expected: 1.12, found: true},
-		{name: "the sound starts earlier", input: levelsOf(90, 50), at: 1.0, expected: 0.9, found: true},
-		{name: "no sound within the reach", input: levelsOf(140, 50), at: 1.0},
-		{name: "speech goes on from the word before", input: levelsOf(10, 200), at: 1.0, notBefore: 0.9},
-		{name: "speech from the start of the reel", input: levelsOf(0, 200), at: 0.1, expected: 0, found: true},
+		{name: "the sound starts later than Whisper says", input: levelRuns(112, 50), at: 1.0, expected: 1.12, found: true},
+		{name: "the sound starts earlier", input: levelRuns(90, 50), at: 1.0, expected: 0.9, found: true},
+		{name: "no sound within the reach", input: levelRuns(140, 50), at: 1.0},
+		{name: "speech goes on from the word before", input: levelRuns(10, 200), at: 1.0, notBefore: 0.9},
+		{name: "speech from the start of the reel", input: levelRuns(0, 200), at: 0.1, expected: 0, found: true},
 		{name: "no levels", at: 1.0},
 	}
 
@@ -149,11 +149,11 @@ func TestSpeechThreshold(t *testing.T) {
 			expected: -29, expectedSource: SourceShiftedThreshold,
 		},
 		{
-			name: "no source loudness: counted on the reel", levels: sourceLevels, reel: levelsOf(100, 100),
+			name: "no source loudness: counted on the reel", levels: sourceLevels, reel: levelRuns(100, 100),
 			expected: -50, expectedSource: ReelThreshold,
 		},
 		{
-			name: "the source has no contrast", levels: &Levels{}, sourceLoudness: sourceLoudness, reel: levelsOf(100, 100),
+			name: "the source has no contrast", levels: &Levels{}, sourceLoudness: sourceLoudness, reel: levelRuns(100, 100),
 			expected: -50, expectedSource: ReelThreshold,
 		},
 		{name: "nothing to count on", expectedSource: NoThreshold},
