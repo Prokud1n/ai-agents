@@ -14,7 +14,20 @@ import (
 	"github.com/Prokud1n/ai-agents/internal/transcription"
 )
 
-var commandNames = []string{"transcribe", "validate", "render", "measure", "retranscribe", "frames"}
+const (
+	usageHead      = "usage: reel <command>"
+	notImplemented = "not implemented yet"
+	flagCut        = "-cut"
+	flagDir        = "-dir"
+	flagIn         = "-in"
+	flagOut        = "-out"
+	flagHelp       = "-h"
+	testSource     = "src.mov"
+	testOut        = "edits/x"
+	testSourceDir  = "src"
+)
+
+var commandNames = []string{transcribeName, validateName, renderName, measureName, retranscribeName, framesName}
 
 func runCaptured(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
@@ -36,36 +49,36 @@ func TestRunDispatch(t *testing.T) {
 		stdout       []string
 		stderr       []string
 	}{
-		{name: "no command", expectedCode: exitUsage, stderr: append([]string{"usage: reel <command>"}, commandNames...)},
-		{name: "help", args: []string{"help"}, expectedCode: exitOK, stdout: commandNames},
-		{name: "-h", args: []string{"-h"}, expectedCode: exitOK, stdout: []string{"usage: reel <command>"}},
+		{name: "no command", expectedCode: exitUsage, stderr: append([]string{usageHead}, commandNames...)},
+		{name: "help", args: []string{helpCommand}, expectedCode: exitOK, stdout: commandNames},
+		{name: flagHelp, args: []string{flagHelp}, expectedCode: exitOK, stdout: []string{usageHead}},
 		{
 			name: "unknown command", args: []string{"publish"}, expectedCode: exitUsage,
-			stderr: []string{`reel: unknown command "publish"`, "usage: reel <command>"},
+			stderr: []string{`reel: unknown command "publish"`, usageHead},
 		},
 		{
-			name: "help of a command", args: []string{"validate", "-h"}, expectedCode: exitOK,
-			stderr: []string{"usage: reel validate -cut CUT [-dir DIR]", "-cut"},
+			name: "help of a command", args: []string{validateName, flagHelp}, expectedCode: exitOK,
+			stderr: []string{"usage: reel validate -cut CUT [-dir DIR]", flagCut},
 		},
 		{
-			name: "bad flags", args: []string{"transcribe", "-in", "a.mp4"}, expectedCode: exitFailure,
+			name: "bad flags", args: []string{transcribeName, flagIn, "a.mp4"}, expectedCode: exitFailure,
 			stderr: []string{"usage: reel transcribe", "reel transcribe: failed to parse flags: missing required flag: -out"},
 		},
 		{
-			name: "render is a stub", args: []string{"render", "-cut", "cut.json"}, expectedCode: exitFailure,
+			name: "render is a stub", args: []string{renderName, flagCut, "cut.json"}, expectedCode: exitFailure,
 			stderr: []string{"reel render: render: not implemented yet (W1.2/W1.3)"},
 		},
 		{
-			name: "measure is a stub", args: []string{"measure"}, expectedCode: exitFailure,
-			stderr: []string{"not implemented yet"},
+			name: "measure is a stub", args: []string{measureName}, expectedCode: exitFailure,
+			stderr: []string{notImplemented},
 		},
 		{
-			name: "retranscribe is a stub", args: []string{"retranscribe"}, expectedCode: exitFailure,
-			stderr: []string{"not implemented yet"},
+			name: "retranscribe is a stub", args: []string{retranscribeName}, expectedCode: exitFailure,
+			stderr: []string{notImplemented},
 		},
 		{
-			name: "frames is a stub", args: []string{"frames"}, expectedCode: exitFailure,
-			stderr: []string{"not implemented yet"},
+			name: "frames is a stub", args: []string{framesName}, expectedCode: exitFailure,
+			stderr: []string{notImplemented},
 		},
 	}
 
@@ -112,16 +125,16 @@ func TestParseTranscribeFlags(t *testing.T) {
 		expected    transcribeOptions
 		expectedErr error
 	}{
-		{name: "required", input: []string{"-in", "src.mov", "-out", "edits/x"}, expected: transcribeOptions{in: "src.mov", out: "edits/x"}},
+		{name: "required", input: []string{flagIn, testSource, flagOut, testOut}, expected: transcribeOptions{in: testSource, out: testOut}},
 		{
 			name:     "language",
-			input:    []string{"-in", "src.mov", "-out", "edits/x", "-lang", "en"},
-			expected: transcribeOptions{in: "src.mov", out: "edits/x", lang: "en"},
+			input:    []string{flagIn, testSource, flagOut, testOut, "-lang", "en"},
+			expected: transcribeOptions{in: testSource, out: testOut, lang: "en"},
 		},
-		{name: "no input", input: []string{"-out", "edits/x"}, expectedErr: errMissingFlag},
-		{name: "no output", input: []string{"-in", "src.mov"}, expectedErr: errMissingFlag},
-		{name: "extra argument", input: []string{"-in", "src.mov", "-out", "x", "more"}, expectedErr: errExtraArgs},
-		{name: "help", input: []string{"-h"}, expectedErr: flag.ErrHelp},
+		{name: "no input", input: []string{flagOut, testOut}, expectedErr: errMissingFlag},
+		{name: "no output", input: []string{flagIn, testSource}, expectedErr: errMissingFlag},
+		{name: "extra argument", input: []string{flagIn, testSource, flagOut, "x", "more"}, expectedErr: errExtraArgs},
+		{name: "help", input: []string{flagHelp}, expectedErr: flag.ErrHelp},
 	}
 
 	for _, tt := range tests {
@@ -155,10 +168,10 @@ func TestParseValidateFlags(t *testing.T) {
 		expected validateOptions
 		failed   bool
 	}{
-		{name: "dir from the cut", input: []string{"-cut", cut}, expected: validateOptions{cut: cut, dir: filepath.Join("edits", "slug")}},
-		{name: "dir given", input: []string{"-cut", cut, "-dir", "src"}, expected: validateOptions{cut: cut, dir: "src"}},
-		{name: "no cut", input: []string{"-dir", "src"}, failed: true},
-		{name: "unknown flag", input: []string{"-cut", cut, "-out", "x"}, failed: true},
+		{name: "dir from the cut", input: []string{flagCut, cut}, expected: validateOptions{cut: cut, dir: filepath.Join("edits", "slug")}},
+		{name: "dir given", input: []string{flagCut, cut, flagDir, testSourceDir}, expected: validateOptions{cut: cut, dir: testSourceDir}},
+		{name: "no cut", input: []string{flagDir, testSourceDir}, failed: true},
+		{name: "unknown flag", input: []string{flagCut, cut, flagOut, "x"}, failed: true},
 	}
 
 	for _, tt := range tests {
@@ -241,7 +254,7 @@ func TestRunValidate(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			code, stdout, stderr := runCaptured(t, "validate", "-cut", writeRun(t, tt.cut))
+			code, stdout, stderr := runCaptured(t, validateName, flagCut, writeRun(t, tt.cut))
 
 			assert.Equal(t, tt.expectedCode, code, stderr)
 
@@ -259,7 +272,7 @@ func TestRunValidate(t *testing.T) {
 func TestRunValidateWithoutTranscript(t *testing.T) {
 	t.Parallel()
 
-	code, _, stderr := runCaptured(t, "validate", "-cut", filepath.Join(t.TempDir(), "v1", reel.CutFile))
+	code, _, stderr := runCaptured(t, validateName, flagCut, filepath.Join(t.TempDir(), "v1", reel.CutFile))
 
 	assert.Equal(t, exitFailure, code)
 	assert.Contains(t, stderr, "failed to read transcript.json")

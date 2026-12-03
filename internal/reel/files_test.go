@@ -18,8 +18,8 @@ func TestSaveLoad(t *testing.T) {
 
 	timeline := &Timeline{
 		Duration: 54.3,
-		FPS:      "30/1",
-		Parts:    []TimelinePart{{Kind: MainPartKind, From: "w0", To: "w4", SrcStart: 1, SrcEnd: 3, ReelEnd: 2, Zoom: 1}},
+		FPS:      fps30,
+		Parts:    []TimelinePart{{Kind: MainPartKind, From: w0, To: w4, SrcStart: 1, SrcEnd: 3, ReelEnd: 2, Zoom: 1}},
 		Joints:   []TimelineJoint{{ReelTime: 2, Kind: CutJointKind}},
 		Hook:     &TimelineHook{ReelEnd: 2.5, Lines: []string{"ХУК"}},
 	}

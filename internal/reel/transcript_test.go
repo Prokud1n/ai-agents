@@ -15,7 +15,7 @@ func TestNewTranscript(t *testing.T) {
 
 	loudness := &ffmpeg.Loudness{Integrated: -20, TruePeak: -3}
 	src := &transcription.Result{
-		Language: "ru",
+		Language: langRU,
 		Duration: 6,
 		Text:     "Раз два. Три.",
 		Segments: []transcription.Segment{{Start: 0, End: 2, Text: "Раз два."}, {Start: 3, End: 4, Text: "Три."}},
@@ -33,19 +33,19 @@ func TestNewTranscript(t *testing.T) {
 	got := NewTranscript(src)
 
 	assert.Equal(t, []Word{
-		{ID: "w0", Word: "Раз", Start: 0.1, End: 0.5, Segment: 0},
+		{ID: w0, Word: "Раз", Start: 0.1, End: 0.5, Segment: 0},
 		{ID: "w1", Word: "два", Start: 1.8, End: 2.4, Segment: NoSegment},
-		{ID: "w2", Word: "Три", Start: 2.9, End: 3.3, Segment: 1},
-		{ID: "w3", Word: "четыре", Start: 5, End: 5.5, Segment: NoSegment},
+		{ID: w2, Word: "Три", Start: 2.9, End: 3.3, Segment: 1},
+		{ID: w3, Word: "четыре", Start: 5, End: 5.5, Segment: NoSegment},
 	}, got.Words)
 	assert.Equal(t, src.Segments, got.Segments)
-	assert.Equal(t, "ru", got.Language)
+	assert.Equal(t, langRU, got.Language)
 	assert.InDelta(t, 6.0, got.Duration, 1e-9)
 	assert.Equal(t, src.Text, got.Text)
 	assert.Same(t, loudness, got.Loudness)
 
 	assert.Equal(t, src, got.Result(), "the result without the ids is the source")
-	assert.Equal(t, map[string]int{"w0": 0, "w1": 1, "w2": 2, "w3": 3}, got.Index())
+	assert.Equal(t, map[string]int{w0: 0, "w1": 1, w2: 2, w3: 3}, got.Index())
 }
 
 func TestNewTranscriptEmpty(t *testing.T) {
@@ -69,7 +69,7 @@ func TestWordIndex(t *testing.T) {
 		expected int
 		ok       bool
 	}{
-		{name: "first", input: "w0", expected: 0, ok: true},
+		{name: "first", input: w0, expected: 0, ok: true},
 		{name: "last", input: "w39", expected: 39, ok: true},
 		{name: "past the end", input: "w40"},
 		{name: "negative", input: "w-1"},
@@ -96,6 +96,6 @@ func TestWordIndex(t *testing.T) {
 func TestWordID(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, "w0", WordID(0))
+	assert.Equal(t, w0, WordID(0))
 	assert.Equal(t, "w812", WordID(812))
 }

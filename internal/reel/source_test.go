@@ -95,7 +95,7 @@ func TestNewSource(t *testing.T) {
 			info: func(m *ffmpeg.MediaInfo) {
 				m.AvgFrameRate, m.ColorTransfer, m.Rotation, m.HasAudio = ffmpeg.Rational{}, "", 0, false
 			},
-			expected: &Source{Width: 1920, Height: 1080, DisplayAspect: 1.7778, FPS: "30/1", Duration: 12.5},
+			expected: &Source{Width: 1920, Height: 1080, DisplayAspect: 1.7778, FPS: fps30, Duration: 12.5},
 		},
 		{
 			name: "no frame rate",

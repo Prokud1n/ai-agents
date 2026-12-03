@@ -22,7 +22,10 @@ import (
 	"github.com/Prokud1n/ai-agents/internal/transcription"
 )
 
-const requireFFmpegEnv = "FFMPEG_TESTS_REQUIRED"
+const (
+	requireFFmpegEnv = "FFMPEG_TESTS_REQUIRED"
+	testSource       = "src.mp4"
+)
 
 func requireFFmpeg(t *testing.T) {
 	t.Helper()
@@ -103,13 +106,13 @@ func TestPrepareWithFFmpeg(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	src := filepath.Join(dir, "src.mp4")
+	src := filepath.Join(dir, testSource)
 	generateToneVideo(t, src, words, duration)
 
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	runner := ffmpeg.NewRunner(&config.FFmpeg{Timeout: 2 * time.Minute})
 	speech := &fakeWhisper{words: words, duration: duration}
-	transcriber := transcription.NewService(runner, speech, &config.Whisper{Language: "ru"},
+	transcriber := transcription.NewService(runner, speech, &config.Whisper{Language: langRU},
 		&config.Transcription{SilenceNoiseDB: -30, SilenceMinDuration: 500 * time.Millisecond}, log)
 
 	out := filepath.Join(dir, "run")
@@ -132,8 +135,8 @@ func TestPrepareWithFFmpeg(t *testing.T) {
 	transcript, err := Load[Transcript](result.Files[0])
 	require.NoError(t, err)
 	require.Len(t, transcript.Words, len(words))
-	assert.Equal(t, Word{ID: "w3", Word: "картинки", Start: 3.4, End: 4.3, Segment: 0}, transcript.Words[3])
-	assert.Equal(t, "ru", transcript.Language)
+	assert.Equal(t, Word{ID: w3, Word: "картинки", Start: 3.4, End: 4.3, Segment: 0}, transcript.Words[3])
+	assert.Equal(t, langRU, transcript.Language)
 	require.NotNil(t, transcript.Loudness, "the loudness of the source is measured on the way")
 
 	levels, err := Load[Levels](result.Files[1])
@@ -150,7 +153,7 @@ func TestPrepareWithFFmpeg(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 180, source.Width)
 	assert.Equal(t, 320, source.Height)
-	assert.Equal(t, "30/1", source.FPS)
+	assert.Equal(t, fps30, source.FPS)
 	assert.InDelta(t, duration, source.Duration, 0.1)
 	assert.True(t, source.HasAudio)
 	assert.False(t, source.HDR)
@@ -190,8 +193,8 @@ func TestPrepareFailsBeforeWhisper(t *testing.T) {
 		expectedErr error
 	}{
 		{name: "no source", input: PrepareData{Dir: t.TempDir()}, expectedErr: ErrEmptyArgument},
-		{name: "no dir", input: PrepareData{Source: "src.mp4"}, expectedErr: ErrEmptyArgument},
-		{name: "probe fails", input: PrepareData{Source: "src.mp4", Dir: t.TempDir()}, expectedErr: errProbe},
+		{name: "no dir", input: PrepareData{Source: testSource}, expectedErr: ErrEmptyArgument},
+		{name: "probe fails", input: PrepareData{Source: testSource, Dir: t.TempDir()}, expectedErr: errProbe},
 	}
 
 	for _, tt := range tests {

@@ -26,6 +26,9 @@ const (
 	exitUsage   = 2
 )
 
+// helpCommand prints the usage.
+const helpCommand = "help"
+
 var errNotImplemented = errors.New("not implemented yet (W1.2/W1.3)")
 
 // command is a subcommand: run gets the arguments after its name.
@@ -72,7 +75,7 @@ func run(ctx context.Context, args []string, out *streams) int {
 	}
 
 	name := args[0]
-	if name == "help" || name == "-h" || name == "-help" || name == "--help" {
+	if name == helpCommand || name == "-h" || name == "-help" || name == "--help" {
 		printUsage(out.stdout)
 
 		return exitOK
