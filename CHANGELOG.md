@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Animations of `reel render` (W1.5): the `typewriter` hook is typed letter by letter with the cursor «|» (all of it in
+  min(1.2 s, 60 % of the hook), the letters never move, then the cursor blinks until the hook goes); `speed_lines: true`
+  draws white comic speed lines from the edges of the frame over the first second of the hook, clear of the hook and
+  fading out; the teaser gets the interface of a camera (● REC with the time code running from 0, «4K 30», a battery,
+  the corners of the frame, the autofocus frame and «ISO 200 1/60 F1.8»); with `subtitle_reveal: words` a subtitle is
+  shown at once translucent and every word becomes opaque when its sound starts (a text whose words do not match the
+  words of the subtitle is revealed evenly, with a warning). A subtitle with less than 0.5 s left after the hook is not
+  shown (`under_hook: hidden`); the warnings about the top line come in a fixed order.
 - Editor workflow measurements (W1.3): `reel measure -dir VDIR` writes `measure.json` — the loudness of the reel
   (integrated, true peak, LRA), pauses over 0.25 s inside the speech, the sound level ±30 ms around every joint with
   speech at the cut, the lag of every subtitle and title against the sound of its first word, how long a subtitle is

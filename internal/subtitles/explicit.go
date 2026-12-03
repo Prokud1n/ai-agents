@@ -37,6 +37,14 @@ type ExplicitData struct {
 	// TopbarLeft and TopbarRight are the texts of the top line (editjob.CheckTopbar); empty — nothing on that side.
 	TopbarLeft  string
 	TopbarRight string
+	// Camera is the time of the interface of a camera over the picture (the teaser, cameraEvents); nil — none.
+	Camera *ExplicitSpan
+}
+
+// ExplicitSpan is a time of the reel, seconds.
+type ExplicitSpan struct {
+	Start float64
+	End   float64
 }
 
 // ExplicitSubtitle is a white subtitle line shown from Start to End.
@@ -44,6 +52,9 @@ type ExplicitSubtitle struct {
 	Text  string
 	Start float64
 	End   float64
+	// Reveal are the moments its words become opaque (RevealWords: the words of Text with a letter or a digit, in
+	// order), seconds of the reel; nil — the line is opaque at once.
+	Reveal []float64
 }
 
 // ExplicitTitle is a heading (the Section style) shown from Start to End above the place of the subtitles, or below
@@ -56,12 +67,16 @@ type ExplicitTitle struct {
 }
 
 // ExplicitHook is the hook title of the Lines (the hook's style, the lines as they are) from Start to End: with
-// Select it appears by the select animation, otherwise it fades in and out at its place.
+// Select it appears by the select animation, with Typewriter it is typed letter by letter (typewriterEvents),
+// otherwise it fades in and out at its place. SpeedLines draws the speed lines over the frame at its start
+// (speedLineEvents).
 type ExplicitHook struct {
-	Lines  []string
-	Start  float64
-	End    float64
-	Select bool
+	Lines      []string
+	Start      float64
+	End        float64
+	Select     bool
+	Typewriter bool
+	SpeedLines bool
 }
 
 // BurnExplicit renders the explicit texts onto the cut of the video with libass, in the trainer's style.
@@ -108,6 +123,10 @@ func ExplicitDocument(data *ExplicitData, style *Style) string {
 		b.WriteString(explicitHookEvents(data.Hook, style))
 	}
 
+	if data.Camera != nil {
+		b.WriteString(cameraEvents(*data.Camera, style))
+	}
+
 	branding := &Branding{TopbarLeft: data.TopbarLeft, TopbarRight: data.TopbarRight}
 	b.WriteString(topbarEvents(branding, data.Duration, 0, style))
 
@@ -138,13 +157,23 @@ func writeExplicitSubtitles(b *strings.Builder, data *ExplicitData, places []tit
 			}
 		}
 
-		writeDialogue(b, sub.Start, sub.End, margin, `{\q2`+fadTag(fade, 0)+"}"+explicitLines(sub.Text, style.lineChars()))
+		text := explicitLines(sub.Text, style.lineChars())
+		if sub.Reveal != nil {
+			text = revealLines(&sub, style)
+		}
+
+		writeDialogue(b, sub.Start, sub.End, margin, `{\q2`+fadTag(fade, 0)+"}"+text)
 		prevEnd = sub.End
 	}
 }
 
 // explicitLines are the lines of a text joined by \N, escaped, each longer than maxChars squeezed (\fscx).
 func explicitLines(text string, maxChars int) string {
+	return writeLines(text, maxChars, escapeText)
+}
+
+// writeLines are the lines of a text joined by \N, each written by write, each longer than maxChars squeezed (\fscx).
+func writeLines(text string, maxChars int, write func(line string) string) string {
 	lines := strings.Split(text, "\n")
 	out := make([]string, 0, len(lines))
 	prevScale := fullScaleX
@@ -156,7 +185,7 @@ func explicitLines(text string, maxChars int) string {
 			prevScale = scale
 		}
 
-		out = append(out, prefix+escapeText(line))
+		out = append(out, prefix+write(line))
 	}
 
 	return strings.Join(out, assLineBreak)
@@ -242,19 +271,32 @@ func explicitTitleEvents(titles []ExplicitTitle, places []titlePlace, style *Sty
 	return b.String()
 }
 
-// explicitHookEvents are the hook of the lines: the select animation, or the hook still at the place where the
-// animation ends (its center and scale), fading in and out.
+// explicitHookEvents are the hook of the lines: the select animation, the typewriter, or the hook still at the place
+// where the animation ends (its center and scale), fading in and out; the speed lines under it.
 func explicitHookEvents(h *ExplicitHook, style *Style) string {
 	words, lines := hookLineWords(h.Lines)
 	if len(words) == 0 || h.End <= h.Start {
 		return ""
 	}
 
-	if h.Select {
-		return selectEventsOf(words, lines, selectTimesFrom(h.Start, h.End, style), style)
+	sel := selectionOf(words, lines, style)
+	if h.Typewriter && !h.Select {
+		// The lines of the typewriter hold two cursors each: the scale fits them too.
+		sel = selectionOf(cursorWords(words, lines), lines, style)
 	}
 
-	sel := selectionOf(words, lines, style)
+	speed := ""
+	if h.SpeedLines {
+		speed = speedLineEvents(h, &sel)
+	}
+
+	switch {
+	case h.Select:
+		return speed + selectEventsOf(words, lines, selectTimesFrom(h.Start, h.End, style), style)
+	case h.Typewriter:
+		return speed + typewriterEvents(h, words, lines, &sel, style)
+	}
+
 	fade := min(style.Hook.Fade, int((h.End-h.Start)*millisPerSecond)/2)
 
 	var text strings.Builder
@@ -267,7 +309,7 @@ func explicitHookEvents(h *ExplicitHook, style *Style) string {
 		writeHookWords(&text, words, line, [2]int{}, &style.Hook)
 	}
 
-	return fmt.Sprintf("Dialogue: %d,%s,%s,%s,,0,0,0,,{\\an5%s%s%s}%s\n", hookLayer, formatTime(h.Start),
+	return speed + fmt.Sprintf("Dialogue: %d,%s,%s,%s,,0,0,0,,{\\an5%s%s%s}%s\n", hookLayer, formatTime(h.Start),
 		formatTime(h.End), hookStyleName, placeTags(sel.center, sel.center, 0), scaleTags(float64(sel.scale)),
 		fadTag(fade, fade), text.String())
 }

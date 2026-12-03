@@ -2,6 +2,8 @@ package reel
 
 import (
 	"math"
+
+	"github.com/Prokud1n/ai-agents/internal/subtitles"
 )
 
 // When the texts of cut.json are shown: from the words they show, by fixed rules (reel render, W1.2).
@@ -12,13 +14,17 @@ const (
 	SubtitleTail = 0.3
 	// MinSubtitleShown: a subtitle is shown at least this long (not into the next one).
 	MinSubtitleShown = 0.6
+	// MinShiftedShown: a subtitle shifted to the end of the hook is shown only when at least this much of it is
+	// left; less is not read — it is hidden.
+	MinShiftedShown = 0.5
 )
 
 // subtitleTimes are the times of the subtitles of a valid cut: from the start of the sound of the first word (in its
 // part of the reel) to the start of the sound of the next subtitle when it follows within SubtitleHoldGap of the end of
 // the last word, otherwise SubtitleTail after it; at least MinSubtitleShown, never into the next subtitle, the end of
 // the teaser (a subtitle of the teaser) or past the reel. Then the hook: a subtitle that starts under it starts at its
-// end (ShiftedUnderHook), one wholly under it is not shown (HiddenUnderHook).
+// end (ShiftedUnderHook), one wholly under it or with less than MinShiftedShown left after it is not shown
+// (HiddenUnderHook).
 func subtitleTimes(cut *Cut, t *Transcript, l *reelLayout, hook *TimelineHook) []TimelineSubtitle {
 	type shown struct {
 		start, last float64
@@ -64,14 +70,15 @@ func subtitleTimes(cut *Cut, t *Transcript, l *reelLayout, hook *TimelineHook) [
 	return out
 }
 
-// underHook moves the start of a subtitle that starts under the hook to its end, or hides one wholly under it.
+// underHook moves the start of a subtitle that starts under the hook to its end, or hides one wholly under it or
+// with less than MinShiftedShown left after it.
 func underHook(s TimelineSubtitle, hook *TimelineHook) TimelineSubtitle {
 	if hook == nil || s.ReelStart >= hook.ReelEnd || s.ReelEnd <= hook.ReelStart {
 		return s
 	}
 
 	out := s
-	if s.ReelEnd <= hook.ReelEnd {
+	if s.ReelEnd-hook.ReelEnd < MinShiftedShown-gridEpsilon {
 		out.UnderHook = HiddenUnderHook
 
 		return out
@@ -122,4 +129,71 @@ func titleTimes(cut *Cut, t *Transcript, l *reelLayout, hookEnd float64) []Timel
 	}
 
 	return out
+}
+
+// subtitleHeard are the starts of the sound of the words of every subtitle of a valid cut: its words from..to in the
+// order of the reel within its part.
+func subtitleHeard(cut *Cut, t *Transcript, l *reelLayout) [][]float64 {
+	out := make([][]float64, 0, len(cut.Subtitles))
+
+	for _, s := range cut.Subtitles {
+		kind, times := MainPartKind, l.main
+		if s.Part == TeaserSubtitlePart {
+			kind, times = TeaserPartKind, l.teaser
+		}
+
+		var heard []float64
+
+		in := false
+
+		for _, w := range l.words {
+			if l.parts[w.Part].Kind != kind {
+				continue
+			}
+
+			in = in || w.ID == s.From
+			if !in {
+				continue
+			}
+
+			i, _ := t.WordIndex(w.ID)
+			heard = append(heard, times[i].heard)
+
+			if w.ID == s.To {
+				break
+			}
+		}
+
+		out = append(out, heard)
+	}
+
+	return out
+}
+
+// revealTimes are the moments the words of a subtitle text (subtitles.RevealWords) become opaque: the sound of its
+// words in order when there are as many; otherwise (corrections, a number written otherwise) spread evenly from the
+// sound of the first word to that of the last one, uneven true. No words: nil.
+func revealTimes(text string, heard []float64) (times []float64, uneven bool) {
+	n := len(subtitles.RevealWords(text))
+	if n == 0 || len(heard) == 0 {
+		return nil, false
+	}
+
+	if n == len(heard) {
+		return append([]float64{}, heard...), false
+	}
+
+	first, last := heard[0], heard[len(heard)-1]
+	times = make([]float64, 0, n)
+
+	for i := range n {
+		at := first
+		if n > 1 {
+			at += (last - first) * float64(i) / float64(n-1)
+		}
+
+		times = append(times, at)
+	}
+
+	return times, true
 }
