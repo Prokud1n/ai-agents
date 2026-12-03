@@ -31,6 +31,7 @@ make agent-run AGENT=<name> PROMPT="..."                # прогнать од�
 make kb-ingest KB_PATH=./kb/brand KB_KIND=brand         # база знаний в образе (KB_HOST=1 — go run): также kb-search / kb-delete / kb-reembed
 make transcribe ARGS="-in video.mp4"                    # нужен ffmpeg и OPENAI_API_KEY
 make subtitles ARGS="-in video.mp4 -transcript result.json -out reel.mp4"  # субтитры; нужен ffmpeg с libass
+make reel ARGS="transcribe -in edits/x/src.mov -out edits/x"   # инструменты Монтажёра W1 (help — список команд)
 FFMPEG_TESTS_REQUIRED=1 go test -run TestBurnSubtitlesWithFFmpeg ./internal/subtitles/  # рендер субтитров
 INTEGRATION=1 go test -run TestIntegrationPipeline ./internal/mediaworker/  # конвейер Монтажёра на ffmpeg, без Redis/S3
 docker compose logs -f media-worker                     # шаги монтажа (step done) с секундами
@@ -58,6 +59,7 @@ make edit FILE=/путь/видео.mov [CAPTION=…] [OUT=./edits/x]  # Мон�
 | `cmd/transcribe` | `internal/transcribe.go` | ffmpeg + whisper + transcription; логи в stderr, JSON в stdout |
 | `cmd/roughcut` | `internal/roughcut.go` | ffmpeg + whisper + transcription + roughcut; логи в stderr, файлы в `-out` |
 | `cmd/subtitles` | `internal/subtitles.go` | ffmpeg + subtitles (ASS через libass, шрифты `assets/fonts`); логи в stderr; код выхода 2 — подмена шрифта |
+| `cmd/reel` (`make reel`) | `internal/reel.go: reelOptions` + `internal/reel_<команда>.go: DeclareReel<Команда>Options` | `reel <команда>`: `transcribe` (`reel_transcribe.go`) — ffmpeg + whisper + transcription + `reel.PrepareModule`; `validate` — без fx; `render`/`measure`/`retranscribe`/`frames` — заглушки W1.2/W1.3; логи в stderr, сводка в stdout; коды выхода: 1 — cut.json невалиден, 2 — командная строка, 3 — сбой |
 | `cmd/media-worker` (сервис `media-worker`) | `internal/mediaworker.go: DeclareMediaWorkerOptions` | redis + s3 + media + ffmpeg + whisper + transcription + roughcut + subtitles + editjob + mediaworker; **без** gateway, anthropic, postgres (проверяет `TestMediaWorkerHasNoAppSecrets`); `media-worker healthcheck` — свежесть heartbeat-файла |
 | `cmd/edit-local` (`make edit`) | `internal/editlocal.go: DeclareEditLocalOptions` | то же, что `agent-run`, + redis + s3 + media + editjob + editlocal (`editor.Executor` с моделью, «Техничка» — в лог); **без** gateway, tasks, teamchat и HTTP (`TestEditLocalHasNoTelegram`); логи в stderr, сводка в stdout |
 | `cmd/migrate` | вне fx (`internal/migrator`) | — |
@@ -643,6 +645,28 @@ ffmpeg разбирает недоверенные файлы, а `app` держ
 - Черновик-видео: `teamchat.Notifier` скачивает рилс из S3 в `TELEGRAM_OUTBOX_DIR`, шлёт `sendVideo` от бота
   Монтажёра в «Продакшн» (ссылка на исходник вместо реплая между топиками), удаляет файл. Отправка видео прерывается
   стопом (аренда доставки 20 мин).
+
+### Workflow Монтажёра (W1)
+
+Прототип рядом с продуктовым конвейером (`agents/editor`, `editplan`, `editor`, `mediaworker`, `make edit` не
+трогаются): решения о содержании рилс (что оставить, текст и разбивка субтитров, хук, заголовки, тизер, зумы)
+принимают агенты Claude Code и пишут `cut.json`; Go (`cmd/reel`) только исполняет и меряет — **решений о содержании в
+Go нет**, механика (точка разреза по звуку, рендер, цвет, громкость, ASS) остаётся кодом. Контракты — `internal/reel`:
+типы и Load/Save всех файлов прогона `edits/<slug>/` (`Transcript` = `transcription.Result` + `id` `w<индекс>` и
+`segment` слова; `Levels`, `Source`, `Cut`, `Timeline`, `Measure`, `Retranscribe`; запись атомарная, 0600; `LoadCut`
+строгий — `DisallowUnknownFields`), `Validate(cut, transcript) []error` (все ошибки сразу, `*FieldError` с путём
+поля; лимиты — константы `MinReelDuration`…; хук обязателен, `hook.until` — слово основной части (конец ≤ 3,5 + `HookPhraseSlack` 0,5 с), конец хука
+`HookDuration` = clamp(конец until − начало основной части, 2,0, 3,5); субтитр — в своём `part` (`teaser`/`main`,
+пусто = main): `from..to` — непрерывный отрезок слов этого part в порядке рилс, через стыки кусков тоже; порядок и
+непересечение — внутри part, субтитры тизера первыми; заголовки — на словах основной части, в порядке рилс, по одному,
+после `hook.until` и не раньше 2,0 с основной части) и `Preparer` (`reel transcribe`: probe → уровни → Whisper →
+transcript.json сразу → luma; существующий transcript.json не перезаписывается без `-force` — id слов общие для всех
+кругов: без него досчитываются только недостающие levels.json/source.json, а если есть все три — `ErrTranscriptExists`). В `timeline.json`/`measure.json`/`retranscribe.json` пустые списки — `[]` (`MarshalJSON` с указателем:
+`Save(path, &v)`). Пример `workflow/editor/cut.md` — `internal/reel/testdata/plank` (`TestValidateExample`). Новая
+подкоманда — свой файл в `cmd/reel` с конструктором `command` (уже в таблице `commands()`), её fx-сборка — свой файл
+`internal/reel_<команда>.go` с `DeclareReel<Команда>Options` из `reelOptions(...)` и только нужных модулей (свой
+`reel.…Module` в своём файле), `main.go` не меняется.
+`roughcut.LevelStats`/`SpeechThreshold`/`HasLevelContrast` экспортированы для `levels.json` (поведение склейки то же).
 
 ### База знаний
 
