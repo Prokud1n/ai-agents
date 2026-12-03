@@ -13,12 +13,13 @@ import (
 // The files of a run (edits/<slug>/): the source directory holds the source and what reel transcribe made of it, a
 // round directory (v1/, v2/ …) what the agents and the other commands made of a cut.
 const (
-	TranscriptFile   = "transcript.json"
-	LevelsFile       = "levels.json"
-	SourceFile       = "source.json"
-	CutFile          = "cut.json"
-	ReelFile         = "reel.mp4"
-	TimelineFile     = "timeline.json"
+	TranscriptFile = "transcript.json"
+	LevelsFile     = "levels.json"
+	SourceFile     = "source.json"
+	CutFile        = "cut.json"
+	ReelFile       = "reel.mp4"
+	TimelineFile   = "timeline.json"
+	// RenderLogFile is the stderr of reel render, redirected there by the orchestrator (the command logs to stderr only).
 	RenderLogFile    = "render.log"
 	MeasureFile      = "measure.json"
 	RetranscribeFile = "retranscribe.json"

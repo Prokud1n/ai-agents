@@ -73,17 +73,26 @@ func (s CutSegment) Span() Span {
 	return Span{From: s.From, To: s.To}
 }
 
-// Subtitle is a subtitle: Text shows the speech of the words From..To ("\n" breaks the line).
+// Subtitle is a subtitle: Text shows the speech of the words From..To of its Part ("\n" breaks the line). From..To
+// is a continuous piece of the words of the part in the order of the reel: across the joints of the segments too.
 type Subtitle struct {
-	Text string `json:"text"`
-	From string `json:"from"`
-	To   string `json:"to"`
+	Text string       `json:"text"`
+	From string       `json:"from"`
+	To   string       `json:"to"`
+	Part SubtitlePart `json:"part,omitempty"`
 }
 
-// Span is the words of the subtitle.
-func (s Subtitle) Span() Span {
-	return Span{From: s.From, To: s.To}
-}
+// SubtitlePart is the part of the reel a subtitle is in.
+type SubtitlePart string
+
+const (
+	// DefaultSubtitlePart (empty) is MainSubtitlePart.
+	DefaultSubtitlePart SubtitlePart = ""
+	// TeaserSubtitlePart: the words are in opening.teaser; these subtitles go first.
+	TeaserSubtitlePart SubtitlePart = "teaser"
+	// MainSubtitlePart: the words are in the segments.
+	MainSubtitlePart SubtitlePart = "main"
+)
 
 // SubtitleReveal is how a subtitle line appears.
 type SubtitleReveal string

@@ -47,8 +47,9 @@ func (e *FieldError) Error() string {
 
 // Validate checks cut.json against transcript.json and returns all the errors found (*FieldError), nil if the cut is
 // valid: the version, the ids, from ≤ to, the segments not overlapping, the length of the reel by words, the texts
-// (lines, lengths, upper case, forbidden and invisible characters), the enums and the zooms, the subtitles (kept words,
-// consecutive in the reel, in its order, not overlapping), the titles (kept words, not overlapping each other nor the
+// (lines, lengths, upper case, forbidden and invisible characters), the enums and the zooms, the subtitles (from and to
+// in the words of their part, a continuous piece of them in the reel order — across joints too —, the teaser ones
+// first, in the reel order and not overlapping within the part), the titles (kept words, not overlapping each other nor the
 // hook).
 func Validate(cut *Cut, t *Transcript) []error {
 	v := validator{cut: cut, t: t}
@@ -99,10 +100,6 @@ type wordRange struct {
 	from, to int
 }
 
-func (r wordRange) size() int {
-	return r.to - r.from + 1
-}
-
 // reelWord is a word in the reel by the words: the times are seconds of the reel, each part from the start of its
 // first word to the end of its last one.
 type reelWord struct {
@@ -122,10 +119,15 @@ type validator struct {
 	partsOK bool
 	reel    []reelWord
 	kept    map[int]bool
+	// mainPositions and teaserPositions are the positions of the words in the main part and in the teaser (a word is at
+	// most once in each: the segments do not overlap).
+	mainPositions, teaserPositions map[int]int
 	// mainStart is the time the main part starts at (the end of the teaser).
 	mainStart float64
-	// cursor is the reel position after the last placed subtitle.
-	cursor int
+	// cursor is the position in its part after the last placed subtitle of the part.
+	cursor map[SubtitlePart]int
+	// mainSubtitles: a subtitle of the main part was seen (the teaser ones must come before).
+	mainSubtitles bool
 }
 
 func (v *validator) failf(field, format string, args ...any) {
@@ -240,15 +242,29 @@ func (v *validator) buildReel() {
 		return
 	}
 
-	v.kept = make(map[int]bool)
+	v.kept, v.mainPositions, v.teaserPositions = make(map[int]bool), make(map[int]int), make(map[int]int)
+	v.cursor = make(map[SubtitlePart]int)
 	offset := 0.0
 
+	mainCount := 0
+
 	add := func(r wordRange, main bool) {
+		positions, count := v.teaserPositions, new(int)
+		if main {
+			positions, count = v.mainPositions, &mainCount
+		}
+
 		base := v.t.Words[r.from].Start
 		for i := r.from; i <= r.to; i++ {
 			w := v.t.Words[i]
 			v.reel = append(v.reel, reelWord{index: i, main: main, start: offset + w.Start - base, end: offset + w.End - base})
 			v.kept[i] = true
+			// The first place of a word: a word is twice only in overlapping segments, an error already.
+			if _, seen := positions[i]; !seen {
+				positions[i] = *count
+			}
+
+			*count++
 		}
 
 		offset += v.t.SpanDuration(r.from, r.to)
@@ -275,70 +291,85 @@ func (v *validator) checkSubtitles() {
 		v.failf("subtitle_reveal", "%q is not one of %q, %q", v.cut.SubtitleReveal, WordsSubtitleReveal, PhraseSubtitleReveal)
 	}
 
-	for i, s := range v.cut.Subtitles {
-		field := indexField("subtitles", i)
-		v.checkText(field+".text", s.Text, false)
-
-		r, ok := v.resolve(field, s.Span())
-		if ok && v.partsOK {
-			v.placeSubtitle(field, r)
-		}
+	for i := range v.cut.Subtitles {
+		v.checkSubtitle(i)
 	}
 }
 
-// placeSubtitle finds the words of a subtitle in the reel after the previous subtitle.
-func (v *validator) placeSubtitle(field string, r wordRange) {
-	for i := r.from; i <= r.to; i++ {
-		if !v.kept[i] {
-			v.failf(field, "%s is not in the kept segments or the teaser", WordID(i))
+// checkSubtitle checks a subtitle: its text, its part and its words — from..to is a continuous piece of the words of
+// its part in the order of the reel (across the joints of the segments too), after the previous subtitle of the part;
+// the subtitles of the teaser go first.
+func (v *validator) checkSubtitle(i int) {
+	s := &v.cut.Subtitles[i]
+	field := indexField("subtitles", i)
 
-			return
-		}
+	v.checkText(field+".text", s.Text, false)
+
+	from, okFrom := v.word(field+".from", s.From)
+	to, okTo := v.word(field+".to", s.To)
+
+	part := s.Part
+	if part == DefaultSubtitlePart {
+		part = MainSubtitlePart
 	}
 
-	found := v.occurrences(r)
-	if len(found) == 0 {
-		v.failf(field, "the words %s..%s do not go one after another in the reel", WordID(r.from), WordID(r.to))
+	switch {
+	case part != MainSubtitlePart && part != TeaserSubtitlePart:
+		v.failf(field+".part", "%q is not one of %q, %q", s.Part, TeaserSubtitlePart, MainSubtitlePart)
+
+		return
+	case part == TeaserSubtitlePart && v.cut.Opening.Variant != TeaserOpeningVariant:
+		v.failf(field+".part", "the reel has no teaser (opening.variant %q)", v.cut.Opening.Variant)
+
+		return
+	case part == TeaserSubtitlePart && v.mainSubtitles:
+		v.failf(field+".part", "the subtitles of the teaser go before the subtitles of the main part")
+	case part == MainSubtitlePart:
+		v.mainSubtitles = true
+	}
+
+	if !okFrom || !okTo || !v.partsOK {
+		return
+	}
+
+	v.placeSubtitle(field, part, from, to)
+}
+
+// placeSubtitle finds the words from and to of a subtitle in the words of its part, after the previous subtitle of it.
+func (v *validator) placeSubtitle(field string, part SubtitlePart, from, to int) {
+	positions := v.mainPositions
+	if part == TeaserSubtitlePart {
+		positions = v.teaserPositions
+	}
+
+	pf, okFrom := positions[from]
+	if !okFrom {
+		v.failf(field+".from", "%s is not in the %s part", WordID(from), part)
+	}
+
+	pt, okTo := positions[to]
+	if !okTo {
+		v.failf(field+".to", "%s is not in the %s part", WordID(to), part)
+	}
+
+	if !okFrom || !okTo {
+		return
+	}
+
+	if pf > pt {
+		v.failf(field, "from %s is after to %s in the reel", WordID(from), WordID(to))
 
 		return
 	}
 
-	for _, p := range found {
-		if p >= v.cursor {
-			v.cursor = p + r.size()
+	if pf < v.cursor[part] {
+		v.failf(field, "the words %s..%s overlap a previous subtitle of the %s part or are out of the reel order",
+			WordID(from), WordID(to), part)
 
-			return
-		}
+		return
 	}
 
-	v.failf(field, "the words %s..%s overlap a previous subtitle or are out of the reel order",
-		WordID(r.from), WordID(r.to))
-}
-
-// occurrences are the reel positions where the words of r go one after another.
-func (v *validator) occurrences(r wordRange) []int {
-	var found []int
-
-	for p := 0; p+r.size() <= len(v.reel); p++ {
-		if v.reel[p].index != r.from || v.reel[p+r.size()-1].index != r.to {
-			continue
-		}
-
-		consecutive := true
-		for k := 1; k < r.size(); k++ {
-			if v.reel[p+k].index != r.from+k {
-				consecutive = false
-
-				break
-			}
-		}
-
-		if consecutive {
-			found = append(found, p)
-		}
-	}
-
-	return found
+	v.cursor[part] = pt + 1
 }
 
 // titleSpan is the reel positions a title is shown over, both included.

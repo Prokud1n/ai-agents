@@ -11,11 +11,13 @@ import (
 
 // Synthetic words: word i sounds from 0.6·i to 0.6·i + 0.5, so the words a..b last 0.6·(b−a) + 0.5 s.
 const (
-	unknownID = "w999"
-	langRU    = "ru"
-	fps30     = "30/1"
+	unknownID  = "w999"
+	teaserText = "тизер"
+	langRU     = "ru"
+	fps30      = "30/1"
 
 	w0, w2, w3, w4, w9      = "w0", "w2", "w3", "w4", "w9"
+	w32                     = "w32"
 	w20, w25, w29, w30, w33 = "w20", "w25", "w29", "w30", "w33"
 
 	testWords     = 40
@@ -70,7 +72,8 @@ func TestValidate(t *testing.T) {
 			name: "valid teaser repeating words of a segment, without a hook",
 			cut: func(c *Cut) {
 				c.Opening = Opening{Variant: TeaserOpeningVariant, Teaser: &Span{From: w2, To: w4}}
-				c.Subtitles = append([]Subtitle{{Text: "тизер", From: w2, To: w4}}, c.Subtitles...)
+				c.Subtitles = append([]Subtitle{{Text: teaserText, From: w2, To: w4, Part: TeaserSubtitlePart}}, c.Subtitles...)
+				c.Subtitles[1].Part = MainSubtitlePart
 				c.SubtitleReveal = PhraseSubtitleReveal
 				c.Titles[0].Place = BelowTitlePlace
 			},
@@ -81,7 +84,13 @@ func TestValidate(t *testing.T) {
 				c.Opening.Variant = TeaserOpeningVariant
 				c.Opening.Teaser = &Span{From: w30, To: w33}
 				c.Segments = []CutSegment{{From: w20, To: w29, Zoom: 1.6}, {From: w0, To: w9, Zoom: 1.0}}
-				c.Subtitles = []Subtitle{{Text: "тизер", From: w30, To: w33}, {Text: "куски", From: w20, To: w25}}
+				c.Subtitles = []Subtitle{
+					{Text: teaserText, From: w30, To: "w31", Part: TeaserSubtitlePart},
+					{Text: "тизер дальше", From: w32, To: w33, Part: TeaserSubtitlePart},
+					{Text: "куски", From: w20, To: w25},
+					// Across the joint of the reordered segments: w29 is followed by w0 in the reel.
+					{Text: "через стык", From: "w28", To: w2},
+				}
 				c.Titles = []Title{{Text: "КОНЕЦ", Kind: ItemTitleKind, At: w2, Until: UntilEnd}}
 			},
 		},
@@ -254,25 +263,74 @@ func TestValidate(t *testing.T) {
 			cut: func(c *Cut) {
 				c.Subtitles = append(c.Subtitles, Subtitle{Text: "вырезано", From: "w26", To: "w31"})
 			},
-			expected: []string{"subtitles[3]: w30 is not in the kept segments or the teaser"},
+			expected: []string{"subtitles[3].to: w31 is not in the main part"},
 		},
 		{
-			name: "subtitle words not one after another in the reel",
+			name: "subtitle across a joint",
 			cut: func(c *Cut) {
 				c.Segments = []CutSegment{{From: w0, To: w4, Zoom: 1}, {From: w20, To: w29, Zoom: 1}, {From: "w5", To: w9, Zoom: 1}}
 				c.Subtitles, c.Titles = []Subtitle{{Text: "через стык", From: w3, To: "w6"}}, nil
 			},
-			expected: []string{"subtitles[0]: the words w3..w6 do not go one after another in the reel"},
+		},
+		{
+			name:     "subtitle from after to in the reel",
+			cut:      func(c *Cut) { c.Subtitles = []Subtitle{{Text: "назад", From: w20, To: w4}} },
+			expected: []string{"subtitles[0]: from w20 is after to w4 in the reel"},
 		},
 		{
 			name:     "subtitles overlap",
 			cut:      func(c *Cut) { c.Subtitles[1].From = w3 },
-			expected: []string{"subtitles[1]: the words w3..w9 overlap a previous subtitle or are out of the reel order"},
+			expected: []string{"subtitles[1]: the words w3..w9 overlap a previous subtitle of the main part or are out of the reel order"},
 		},
 		{
 			name:     "subtitles out of the reel order",
 			cut:      func(c *Cut) { c.Subtitles[0], c.Subtitles[1] = c.Subtitles[1], c.Subtitles[0] },
-			expected: []string{"subtitles[1]: the words w0..w3 overlap a previous subtitle or are out of the reel order"},
+			expected: []string{"subtitles[1]: the words w0..w3 overlap a previous subtitle of the main part or are out of the reel order"},
+		},
+		{
+			name:     "subtitle part",
+			cut:      func(c *Cut) { c.Subtitles[0].Part = "intro" },
+			expected: []string{`subtitles[0].part: "intro" is not one of "teaser", "main"`},
+		},
+		{
+			name:     "teaser subtitle without a teaser",
+			cut:      func(c *Cut) { c.Subtitles[0].Part = TeaserSubtitlePart },
+			expected: []string{`subtitles[0].part: the reel has no teaser (opening.variant "hook")`},
+		},
+		{
+			name: "teaser subtitle on words of the main part",
+			cut: func(c *Cut) {
+				c.Opening = Opening{Variant: TeaserOpeningVariant, Teaser: &Span{From: w30, To: w33}}
+				c.Subtitles[0].Part = TeaserSubtitlePart
+			},
+			expected: []string{"subtitles[0].from: w0 is not in the teaser part", "subtitles[0].to: w3 is not in the teaser part"},
+		},
+		{
+			name: "main subtitle on words of the teaser only",
+			cut: func(c *Cut) {
+				c.Opening = Opening{Variant: TeaserOpeningVariant, Teaser: &Span{From: w30, To: w33}}
+				c.Subtitles = append([]Subtitle{{Text: teaserText, From: w30, To: w33}}, c.Subtitles...)
+			},
+			expected: []string{"subtitles[0].from: w30 is not in the main part", "subtitles[0].to: w33 is not in the main part"},
+		},
+		{
+			name: "teaser subtitle after a main one",
+			cut: func(c *Cut) {
+				c.Opening = Opening{Variant: TeaserOpeningVariant, Teaser: &Span{From: w30, To: w33}}
+				c.Subtitles = append(c.Subtitles, Subtitle{Text: teaserText, From: w30, To: w33, Part: TeaserSubtitlePart})
+			},
+			expected: []string{"subtitles[3].part: the subtitles of the teaser go before the subtitles of the main part"},
+		},
+		{
+			name: "teaser subtitles overlap within the teaser only",
+			cut: func(c *Cut) {
+				c.Opening = Opening{Variant: TeaserOpeningVariant, Teaser: &Span{From: w2, To: w4}}
+				c.Subtitles = append([]Subtitle{
+					{Text: teaserText, From: w2, To: w3, Part: TeaserSubtitlePart},
+					{Text: "тизер снова", From: w3, To: w4, Part: TeaserSubtitlePart},
+				}, c.Subtitles...)
+			},
+			expected: []string{"subtitles[1]: the words w3..w4 overlap a previous subtitle of the teaser part or are out of the reel order"},
 		},
 		{
 			name:     "title lower case",

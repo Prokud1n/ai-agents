@@ -655,7 +655,9 @@ Go нет**, механика (точка разреза по звуку, рен
 типы и Load/Save всех файлов прогона `edits/<slug>/` (`Transcript` = `transcription.Result` + `id` `w<индекс>` и
 `segment` слова; `Levels`, `Source`, `Cut`, `Timeline`, `Measure`, `Retranscribe`; запись атомарная, 0600; `LoadCut`
 строгий — `DisallowUnknownFields`), `Validate(cut, transcript) []error` (все ошибки сразу, `*FieldError` с путём
-поля; лимиты — константы `MinReelDuration`…) и `Preparer` (`reel transcribe`). Новая подкоманда — свой файл в
+поля; лимиты — константы `MinReelDuration`…; субтитр — в своём `part` (`teaser`/`main`, пусто = main): `from..to` —
+непрерывный отрезок слов этого part в порядке рилс, через стыки кусков тоже; порядок и непересечение — внутри part,
+субтитры тизера первыми) и `Preparer` (`reel transcribe`). Новая подкоманда — свой файл в
 `cmd/reel` с конструктором `command` (уже в таблице `commands()`), её fx-сборка — своя функция `DeclareReel…Options` в
 `internal/reel.go` из `reelOptions(...)` и только нужных модулей (свой `reel.…Module`), `main.go` не меняется.
 `roughcut.LevelStats`/`SpeechThreshold`/`HasLevelContrast` экспортированы для `levels.json` (поведение склейки то же).
