@@ -217,6 +217,8 @@ func TestPrepareFailsBeforeWhisper(t *testing.T) {
 
 	prepared := t.TempDir()
 	require.NoError(t, Save(filepath.Join(prepared, TranscriptFile), &Transcript{}))
+	require.NoError(t, Save(filepath.Join(prepared, LevelsFile), &Levels{}))
+	require.NoError(t, Save(filepath.Join(prepared, SourceFile), &Source{}))
 
 	tests := []struct {
 		name        string
@@ -231,7 +233,7 @@ func TestPrepareFailsBeforeWhisper(t *testing.T) {
 			name: "sound levels fail", input: PrepareData{Source: testSource, Dir: t.TempDir()},
 			media: failingMedia{levelsFail: true}, expectedErr: errLevels,
 		},
-		{name: "transcript exists", input: PrepareData{Source: testSource, Dir: prepared}, expectedErr: ErrTranscriptExists},
+		{name: "all prepared", input: PrepareData{Source: testSource, Dir: prepared}, expectedErr: ErrTranscriptExists},
 	}
 
 	for _, tt := range tests {
@@ -244,6 +246,80 @@ func TestPrepareFailsBeforeWhisper(t *testing.T) {
 
 			require.ErrorIs(t, err, tt.expectedErr)
 			assert.Zero(t, speech.calls)
+		})
+	}
+}
+
+// okMedia measures a synthetic source and counts the measurements of the sound.
+type okMedia struct {
+	levelsCalls int
+}
+
+func (*okMedia) Probe(context.Context, string) (ffmpeg.MediaInfo, error) {
+	return ffmpeg.MediaInfo{Duration: 2, HasVideo: true, HasAudio: true, Width: 1080, Height: 1920}, nil
+}
+
+func (m *okMedia) AudioLevels(context.Context, string) (*ffmpeg.Levels, error) {
+	m.levelsCalls++
+
+	return &ffmpeg.Levels{Window: ffmpeg.LevelWindow, DB: []float64{-60, -20}}, nil
+}
+
+func (*okMedia) MeanLuma(context.Context, string, []float64, bool, float64) (ffmpeg.Luma, error) {
+	return ffmpeg.Luma{Mean: 100, Top: 90, Bottom: 110}, nil
+}
+
+func TestPrepareReusesTranscript(t *testing.T) {
+	t.Parallel()
+
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	kept := NewTranscript(&transcription.Result{
+		Language: langRU, Duration: 2, Words: []transcription.Word{{Word: "раз", Start: 0.2, End: 0.6}},
+	})
+
+	tests := []struct {
+		name        string
+		levels      bool
+		force       bool
+		levelsCalls int
+		speechCalls int
+	}{
+		{name: "only the transcript: levels and source are made", levelsCalls: 1},
+		{name: "the transcript and the levels: the source is made", levels: true},
+		{name: "force: everything again", levels: true, force: true, levelsCalls: 1, speechCalls: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			require.NoError(t, Save(filepath.Join(dir, TranscriptFile), kept))
+
+			if tt.levels {
+				require.NoError(t, Save(filepath.Join(dir, LevelsFile), &Levels{Window: ffmpeg.LevelWindow, Contrast: true}))
+			}
+
+			media, speech := &okMedia{}, &countingSpeech{}
+
+			result, err := NewPreparer(speech, media, log).Prepare(t.Context(),
+				&PrepareData{Source: testSource, Dir: dir, Force: tt.force})
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.speechCalls, speech.calls)
+			assert.Equal(t, tt.levelsCalls, media.levelsCalls)
+			assert.Equal(t, !tt.force, result.Reused)
+
+			for _, f := range result.Files {
+				assert.FileExists(t, f)
+			}
+
+			if !tt.force {
+				transcript, err := Load[Transcript](result.Files[0])
+				require.NoError(t, err)
+				assert.Equal(t, kept, transcript, "the ids stay")
+				assert.Equal(t, 1, result.Words)
+			}
 		})
 	}
 }

@@ -87,6 +87,10 @@ func printPrepared(w io.Writer, r *reel.PrepareResult) error {
 
 	fmt.Fprintf(&b, "Слов: %d, длительность исходника: %.1f с\n", r.Words, r.Duration)
 
+	if r.Reused {
+		b.WriteString("transcript.json уже был: Whisper не вызывался, досчитаны недостающие файлы\n")
+	}
+
 	if !r.Contrast {
 		b.WriteString("Звук без контраста речи и тишины: порога речи нет (threshold 0)\n")
 	}

@@ -17,7 +17,7 @@ const (
 	fps30      = "30/1"
 
 	w0, w2, w3, w4, w9      = "w0", "w2", "w3", "w4", "w9"
-	w5, w12, w31, w32       = "w5", "w12", "w31", "w32"
+	w5, w6, w12, w31, w32   = "w5", "w6", "w12", "w31", "w32"
 	w20, w25, w29, w30, w33 = "w20", "w25", "w29", "w30", "w33"
 
 	testWords     = 40
@@ -272,7 +272,7 @@ func TestValidate(t *testing.T) {
 			name: "subtitle across a joint",
 			cut: func(c *Cut) {
 				c.Segments = []CutSegment{{From: w0, To: w4, Zoom: 1}, {From: w20, To: w29, Zoom: 1}, {From: w5, To: w9, Zoom: 1}}
-				c.Subtitles, c.Titles = []Subtitle{{Text: "через стык", From: w3, To: "w6"}}, nil
+				c.Subtitles, c.Titles = []Subtitle{{Text: "через стык", From: w3, To: w6}}, nil
 			},
 		},
 		{
@@ -435,9 +435,23 @@ func TestValidate(t *testing.T) {
 		{
 			name: "subtitles overlap transitively",
 			cut: func(c *Cut) {
-				c.Subtitles = []Subtitle{{Text: "а", From: w0, To: w9}, {Text: "б", From: w2, To: w3}, {Text: "в", From: w5, To: "w6"}}
+				c.Subtitles = []Subtitle{{Text: "а", From: w0, To: w9}, {Text: "б", From: w2, To: w3}, {Text: "в", From: w5, To: w6}}
 			},
 			expected: []string{"subtitles[1]: the words w2..w3 overlap", "subtitles[2]: the words w5..w6 overlap"},
+		},
+		{
+			name:     "hook phrase longer than the hook",
+			cut:      func(c *Cut) { c.Opening.Hook.Until = w6 },
+			expected: []string{"opening.hook.until: w6 ends 4.1 s into the main part: the phrase of the hook must end within 4.0 s"},
+		},
+		{name: "hook phrase as long as the hook", cut: func(c *Cut) { c.Opening.Hook.Until = w5 }},
+		{
+			name: "segments overlap transitively",
+			cut: func(c *Cut) {
+				c.Segments = []CutSegment{{From: w0, To: w30, Zoom: 1}, {From: w5, To: w6, Zoom: 1}, {From: "w10", To: w12, Zoom: 1}}
+				c.Subtitles, c.Titles = nil, nil
+			},
+			expected: []string{"segments[1]: overlaps segments[0] (w0..w30)", "segments[2]: overlaps segments[0] (w0..w30)"},
 		},
 		{
 			name:     "hook until unknown",

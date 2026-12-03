@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   brightness of the picture). `reel validate -cut CUT [-dir DIR]` checks the decision of the editor agent
   (`cut.json`) against the transcript and lists all the errors with their fields (exit code 1) or prints a summary;
   the hook ends on the word `opening.hook.until` (2.0–3.5 s), titles go after it. An existing `transcript.json` is
-  kept unless `-force` (the word ids are shared by all the rounds). Exit codes: 1 invalid cut, 2 command line, 3 failure.
+  kept unless `-force` (only the missing levels.json/source.json are made) (the word ids are shared by all the rounds). Exit codes: 1 invalid cut, 2 command line, 3 failure.
   The contracts of all the files of a run are the types of `internal/reel`; the product editor is unchanged.
 - Selection reliability (T3.29): a screen note whose start the editor cut is moved onto the first kept word after it
   when the media worker would show it there anyway; otherwise the check tells the model which note («раздел «ошибка

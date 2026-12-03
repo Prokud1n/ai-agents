@@ -29,6 +29,9 @@ const (
 	// opening.hook.until, within these (HookDuration); a title starts after that word and not before HookMinDuration.
 	HookMinDuration = 2.0
 	HookMaxDuration = 3.5
+	// HookPhraseSlack: the phrase of the hook (to the end of opening.hook.until) ends at most this long after the
+	// longest hook, so the hook shows it.
+	HookPhraseSlack = 0.5
 	// ForbiddenChars are not allowed in any text of the reel (ASS markup).
 	ForbiddenChars = `{}\<>`
 	// LineBreak separates the lines of a text.
@@ -254,11 +257,16 @@ func (v *validator) checkSegments() {
 
 	slices.SortFunc(resolved, func(a, b indexed) int { return cmp.Compare(a.r.from, b.r.from) })
 
-	for k := 1; k < len(resolved); k++ {
-		prev, next := resolved[k-1], resolved[k]
+	// Against the segment reaching furthest among the earlier ones: w0..w30 overlaps both w5..w6 and w10..w12.
+	for k, furthest := 1, 0; k < len(resolved); k++ {
+		prev, next := resolved[furthest], resolved[k]
 		if next.r.from <= prev.r.to {
 			v.failf(indexField("segments", next.i), "overlaps segments[%d] (%s..%s)",
 				prev.i, WordID(prev.r.from), WordID(prev.r.to))
+		}
+
+		if next.r.to > prev.r.to {
+			furthest = k
 		}
 	}
 }
@@ -319,6 +327,11 @@ func (v *validator) checkHookUntil() {
 		v.failf("opening.hook.until", "%s is not in the main part", h.Until)
 
 		return
+	}
+
+	if end := v.main.words[p].end - v.mainStart; end > HookMaxDuration+HookPhraseSlack+timeEpsilon {
+		v.failf("opening.hook.until", "%s ends %.1f s into the main part: the phrase of the hook must end within %.1f s",
+			h.Until, end, HookMaxDuration+HookPhraseSlack)
 	}
 
 	v.hookUntil = p

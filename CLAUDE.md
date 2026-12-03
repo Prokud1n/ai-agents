@@ -655,13 +655,13 @@ Go нет**, механика (точка разреза по звуку, рен
 типы и Load/Save всех файлов прогона `edits/<slug>/` (`Transcript` = `transcription.Result` + `id` `w<индекс>` и
 `segment` слова; `Levels`, `Source`, `Cut`, `Timeline`, `Measure`, `Retranscribe`; запись атомарная, 0600; `LoadCut`
 строгий — `DisallowUnknownFields`), `Validate(cut, transcript) []error` (все ошибки сразу, `*FieldError` с путём
-поля; лимиты — константы `MinReelDuration`…; хук обязателен, `hook.until` — слово основной части, конец хука
+поля; лимиты — константы `MinReelDuration`…; хук обязателен, `hook.until` — слово основной части (конец ≤ 3,5 + `HookPhraseSlack` 0,5 с), конец хука
 `HookDuration` = clamp(конец until − начало основной части, 2,0, 3,5); субтитр — в своём `part` (`teaser`/`main`,
 пусто = main): `from..to` — непрерывный отрезок слов этого part в порядке рилс, через стыки кусков тоже; порядок и
 непересечение — внутри part, субтитры тизера первыми; заголовки — на словах основной части, в порядке рилс, по одному,
 после `hook.until` и не раньше 2,0 с основной части) и `Preparer` (`reel transcribe`: probe → уровни → Whisper →
 transcript.json сразу → luma; существующий transcript.json не перезаписывается без `-force` — id слов общие для всех
-кругов). В `timeline.json`/`measure.json`/`retranscribe.json` пустые списки — `[]` (`MarshalJSON` с указателем:
+кругов: без него досчитываются только недостающие levels.json/source.json, а если есть все три — `ErrTranscriptExists`). В `timeline.json`/`measure.json`/`retranscribe.json` пустые списки — `[]` (`MarshalJSON` с указателем:
 `Save(path, &v)`). Пример `workflow/editor/cut.md` — `internal/reel/testdata/plank` (`TestValidateExample`). Новая
 подкоманда — свой файл в `cmd/reel` с конструктором `command` (уже в таблице `commands()`), её fx-сборка — свой файл
 `internal/reel_<команда>.go` с `DeclareReel<Команда>Options` из `reelOptions(...)` и только нужных модулей (свой

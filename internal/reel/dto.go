@@ -20,4 +20,6 @@ type PrepareResult struct {
 	Contrast bool
 	// Files are transcript.json, levels.json and source.json.
 	Files []string
+	// Reused: transcript.json was there and kept (Whisper not called), only the missing files were made.
+	Reused bool
 }

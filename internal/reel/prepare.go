@@ -21,8 +21,9 @@ const noZoom = 1.0
 var (
 	// ErrEmptyArgument: a required argument of Prepare is empty.
 	ErrEmptyArgument = errors.New("empty argument")
-	// ErrTranscriptExists: the source directory has a transcript already; Force replaces it (new ids).
-	ErrTranscriptExists = errors.New("transcript.json exists already: its word ids are used by the cuts, -force to replace it")
+	// ErrTranscriptExists: the source directory is prepared already; Force replaces it (new ids).
+	ErrTranscriptExists = errors.New(
+		"transcript.json, levels.json and source.json exist already: the word ids are used by the cuts, -force to replace them")
 )
 
 type speechTranscriber interface {
@@ -48,9 +49,10 @@ func NewPreparer(speech speechTranscriber, media mediaAnalyzer, log *slog.Logger
 }
 
 // Prepare transcribes and measures the source into data.Dir (created if missing). An existing transcript.json is kept
-// (ErrTranscriptExists) unless data.Force: the ids of its words are what the cuts of all the rounds refer to. The cheap
-// steps that can fail on a bad file go before Whisper, and transcript.json is saved right after it, so a later failure
-// does not lose a paid transcription.
+// unless data.Force: the ids of its words are what the cuts of all the rounds refer to. Then only the missing
+// levels.json and source.json are made (without Whisper); with all three there it fails with ErrTranscriptExists. The
+// cheap steps that can fail on a bad file go before Whisper, and transcript.json is saved right after it, so a later
+// failure does not lose a paid transcription.
 func (p *Preparer) Prepare(ctx context.Context, data *PrepareData) (*PrepareResult, error) {
 	if data.Source == "" || data.Dir == "" {
 		return nil, fmt.Errorf("failed to prepare the source: %w", ErrEmptyArgument)
@@ -60,8 +62,14 @@ func (p *Preparer) Prepare(ctx context.Context, data *PrepareData) (*PrepareResu
 		filepath.Join(data.Dir, TranscriptFile), filepath.Join(data.Dir, LevelsFile), filepath.Join(data.Dir, SourceFile),
 	}
 
-	if err := checkNoTranscript(files[0], data.Force); err != nil {
+	have, err := existing(files)
+	if err != nil {
 		return nil, err
+	}
+
+	reuse := have[0] && !data.Force
+	if reuse && have[1] && have[2] {
+		return nil, fmt.Errorf("failed to prepare the source: %s: %w", files[0], ErrTranscriptExists)
 	}
 
 	if err := os.MkdirAll(data.Dir, DirMode); err != nil {
@@ -73,9 +81,53 @@ func (p *Preparer) Prepare(ctx context.Context, data *PrepareData) (*PrepareResu
 		return nil, fmt.Errorf("failed to probe the source: %w", err)
 	}
 
-	measured, err := p.media.AudioLevels(ctx, data.Source)
+	levels, err := p.levels(ctx, data.Source, files[1], reuse && have[1])
+	if err != nil {
+		return nil, err
+	}
+
+	transcript, err := p.transcript(ctx, data, files[0], reuse)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := p.source(ctx, data.Source, files[2], &info, reuse && have[2]); err != nil {
+		return nil, err
+	}
+
+	out := &PrepareResult{
+		Words: len(transcript.Words), Duration: transcript.Duration, Contrast: levels.Contrast, Files: files, Reused: reuse,
+	}
+
+	p.log.InfoContext(ctx, "reel: source prepared", "words", out.Words, "duration", out.Duration,
+		"contrast", out.Contrast, "reused_transcript", reuse, "dir", data.Dir)
+
+	return out, nil
+}
+
+// levels measures the sound into levels.json, or reads it (reuse).
+func (p *Preparer) levels(ctx context.Context, src, path string, reuse bool) (*Levels, error) {
+	if reuse {
+		return Load[Levels](path)
+	}
+
+	measured, err := p.media.AudioLevels(ctx, src)
 	if err != nil {
 		return nil, fmt.Errorf("failed to measure the sound levels: %w", err)
+	}
+
+	levels := NewLevels(measured)
+	if err := Save(path, levels); err != nil {
+		return nil, err
+	}
+
+	return levels, nil
+}
+
+// transcript transcribes the source into transcript.json, or reads it (reuse: Whisper is not called).
+func (p *Preparer) transcript(ctx context.Context, data *PrepareData, path string, reuse bool) (*Transcript, error) {
+	if reuse {
+		return Load[Transcript](path)
 	}
 
 	result, err := p.speech.Transcribe(ctx, transcription.TranscribeData{Path: data.Source, Language: data.Language})
@@ -84,43 +136,40 @@ func (p *Preparer) Prepare(ctx context.Context, data *PrepareData) (*PrepareResu
 	}
 
 	transcript := NewTranscript(result)
-	if err := Save(files[0], transcript); err != nil {
+	if err := Save(path, transcript); err != nil {
 		return nil, err
 	}
 
-	levels := NewLevels(measured)
-	if err := Save(files[1], levels); err != nil {
-		return nil, err
-	}
-
-	if err := Save(files[2], NewSource(&info, p.luma(ctx, data.Source, &info))); err != nil {
-		return nil, err
-	}
-
-	out := &PrepareResult{Words: len(transcript.Words), Duration: transcript.Duration, Contrast: levels.Contrast, Files: files}
-
-	p.log.InfoContext(ctx, "reel: source prepared", "words", out.Words, "duration", out.Duration,
-		"contrast", out.Contrast, "dir", data.Dir)
-
-	return out, nil
+	return transcript, nil
 }
 
-// checkNoTranscript fails with ErrTranscriptExists when path exists and force is not set.
-func checkNoTranscript(path string, force bool) error {
-	if force {
+// source writes source.json of the probe and the luma, unless keep.
+func (p *Preparer) source(ctx context.Context, src, path string, info *ffmpeg.MediaInfo, keep bool) error {
+	if keep {
 		return nil
 	}
 
-	_, err := os.Stat(path)
+	return Save(path, NewSource(info, p.luma(ctx, src, info)))
+}
 
-	switch {
-	case err == nil:
-		return fmt.Errorf("failed to prepare the source: %s: %w", path, ErrTranscriptExists)
-	case errors.Is(err, os.ErrNotExist):
-		return nil
-	default:
-		return fmt.Errorf("failed to check %s: %w", path, err)
+// existing reports which of the files exist.
+func existing(files []string) ([]bool, error) {
+	have := make([]bool, 0, len(files))
+
+	for _, f := range files {
+		_, err := os.Stat(f)
+
+		switch {
+		case err == nil:
+			have = append(have, true)
+		case errors.Is(err, os.ErrNotExist):
+			have = append(have, false)
+		default:
+			return nil, fmt.Errorf("failed to check %s: %w", f, err)
+		}
 	}
+
+	return have, nil
 }
 
 // luma measures the picture of the source; nil without a picture or when it fails (source.json goes without it).
