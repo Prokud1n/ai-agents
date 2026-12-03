@@ -167,12 +167,21 @@ type selectTimes struct {
 	grow                [2]int
 	frameEnd, cursorEnd int
 	fade, total         int
+	// offset is where the hook starts in the reel, ms: the moments above count from it.
+	offset int
 }
 
 func selectTimesOf(end float64, style *Style) selectTimes {
-	total := int(math.Round(end * millisPerSecond))
+	return selectTimesFrom(0, end, style)
+}
+
+// selectTimesFrom are the moments of an animation shown from start to end, seconds of the reel.
+func selectTimesFrom(start, end float64, style *Style) selectTimes {
+	offset := int(math.Round(start * millisPerSecond))
+	total := int(math.Round(end*millisPerSecond)) - offset
 
 	return selectTimes{
+		offset:    offset,
 		grow:      [2]int{min(selectHold, total), min(selectHold+selectGrow, total)},
 		frameEnd:  min(selectHold+selectGrow+selectFrameAfter, total),
 		cursorEnd: min(selectHold+selectGrow+selectCursorAfter, total),
@@ -186,9 +195,12 @@ func selectTimesOf(end float64, style *Style) selectTimes {
 // the scale slow down alike, so the frame never leaves the screen; animSteps pieces of straight moves and linear \t),
 // then the frame and the cursor fade out and the text stays. The text is plain: it is escaped like speech.
 func selectEvents(words []string, end float64, style *Style) string {
-	lines := selectLines(words, style)
+	return selectEventsOf(words, selectLines(words, style), selectTimesOf(end, style), style)
+}
+
+// selectEventsOf are selectEvents of the hook wrapped into the lines (of the words), at the times.
+func selectEventsOf(words []string, lines [][2]int, tm selectTimes, style *Style) string {
 	sel := selectionOf(words, lines, style)
-	tm := selectTimesOf(end, style)
 
 	var text strings.Builder
 
@@ -298,7 +310,7 @@ func writeAnimated(b *strings.Builder, sel *selection, tm *selectTimes, part ani
 		}
 
 		tags := part.place(sel.stateAt(tm, from), sel.stateAt(tm, to), to-from) + part.look + fadTag(fadeIn, fadeOut)
-		writeHookDialogue(b, from, to, "{"+tags+part.body)
+		writeHookDialogue(b, tm.offset+from, tm.offset+to, "{"+tags+part.body)
 
 		if to == part.end {
 			return

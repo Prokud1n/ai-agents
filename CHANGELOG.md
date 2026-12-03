@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `reel render -cut CUT -out VDIR` (W1.2): the reel exactly as `cut.json` says — the teaser (black and white) and the
+  segments in the order of the reel (a reordered segment too), the edges of every piece and its pauses (longer than
+  0.3 s heard, compressed to a breath) placed by the sound level as the rough cut places them, the zoom of every piece
+  and of the hook, a neutral colour (warmth only), −15 LUFS with the true peak under −1 dBTP; the subtitles, headings
+  (above or below the subtitles, moved after the hook), the hook (the select animation; typewriter and the speed lines
+  come in W1.5) and the top line in the trainer's style, the texts as written. Writes `reel.mp4` and `timeline.json`
+  (the parts, joints, words, subtitles, titles, hook and the measured loudness); an invalid cut is listed as by
+  `validate` (exit code 1).
 - Editor workflow tools (W1.0): `cmd/reel` (`make reel ARGS="…"`), one binary with the commands `transcribe`,
   `validate`, `render`, `measure`, `retranscribe`, `frames` (the last four answer «not implemented yet» until W1.2/W1.3).
   `reel transcribe -in SRC -out DIR` writes `transcript.json` (the Whisper transcript with the loudness of the source,

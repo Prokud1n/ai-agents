@@ -157,6 +157,7 @@ jobs:
           go test -count=1 -v -run 'TestRender' ./internal/roughcut/
           go test -count=1 -v -run 'TestBurnSubtitlesWithFFmpeg|TestBurnReferenceStyleWithFFmpeg|TestBurnTrainerStyleWithFFmpeg' ./internal/subtitles/
           go test -count=1 -v -run TestPrepareWithFFmpeg ./internal/reel/
+          go test -count=1 -v -run 'TestRenderWithFFmpeg|TestFramingGraph' ./internal/reel/ ./internal/providers/ffmpeg/
 
       # The editor's limits (a job waits in the queue, then runs its timeout from the start; no worker → a technical
       # failure) and the environment ffmpeg gets: shown verbosely, they are the proof of the review's points.

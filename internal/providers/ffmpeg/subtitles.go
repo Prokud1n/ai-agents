@@ -106,6 +106,10 @@ type Cut struct {
 	// Grade, if set, colours the output frame as the trainer's reels (a talking head): after the fit, the tone mapping
 	// and the zoom, under the shade and the subtitles, which keep their colour.
 	Grade *Grade
+	// Framing, if set (reel render), is the scale of every span of the reel and its black-and-white spans, decided by
+	// the editor agent: the scales replace Zoom (it must be nil), on the output frame after the fit and the tone mapping;
+	// the black and white goes after the grade, so the teaser has no warmth.
+	Framing []FrameSpan
 }
 
 // Shade darkens the frame from its top (or bottom) edge: an even Alpha (0..255) over Plateau pixels — where the
@@ -366,6 +370,18 @@ func frameGraph(data *BurnSubtitlesData, input string) (string, error) {
 func cutPictureGraph(cut *Cut, width, height int) (string, error) {
 	var graph, zoomed string
 
+	if cut.Framing != nil {
+		if cut.Zoom != nil {
+			return "", fmt.Errorf("framing with a jump-cut zoom: %w", ErrInvalidFraming)
+		}
+
+		if err := validateFraming(cut.Framing); err != nil {
+			return "", err
+		}
+
+		graph = framingZoomGraph(cut.Framing, cut.Options.FrameRate, width, height)
+	}
+
 	if cut.Zoom != nil {
 		zoom, err := zoomGraph(cut, width, height)
 		if err != nil {
@@ -384,7 +400,7 @@ func cutPictureGraph(cut *Cut, width, height int) (string, error) {
 		graph += grade
 	}
 
-	return graph, nil
+	return graph + framingGrayGraph(cut.Framing, cut.Options.FrameRate), nil
 }
 
 // fitFilter brings the frame to the output size (pad or crop). An SDR picture is converted to the bt709 matrix by scale
