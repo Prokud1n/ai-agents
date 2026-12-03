@@ -17,7 +17,7 @@ const (
 	fps30      = "30/1"
 
 	w0, w2, w3, w4, w9      = "w0", "w2", "w3", "w4", "w9"
-	w32                     = "w32"
+	w31, w32                = "w31", "w32"
 	w20, w25, w29, w30, w33 = "w20", "w25", "w29", "w30", "w33"
 
 	testWords     = 40
@@ -85,7 +85,7 @@ func TestValidate(t *testing.T) {
 				c.Opening.Teaser = &Span{From: w30, To: w33}
 				c.Segments = []CutSegment{{From: w20, To: w29, Zoom: 1.6}, {From: w0, To: w9, Zoom: 1.0}}
 				c.Subtitles = []Subtitle{
-					{Text: teaserText, From: w30, To: "w31", Part: TeaserSubtitlePart},
+					{Text: teaserText, From: w30, To: w31, Part: TeaserSubtitlePart},
 					{Text: "тизер дальше", From: w32, To: w33, Part: TeaserSubtitlePart},
 					{Text: "куски", From: w20, To: w25},
 					// Across the joint of the reordered segments: w29 is followed by w0 in the reel.
@@ -107,7 +107,7 @@ func TestValidate(t *testing.T) {
 		},
 		{
 			name:     "teaser with the hook variant",
-			cut:      func(c *Cut) { c.Opening.Teaser = &Span{From: w30, To: "w31"} },
+			cut:      func(c *Cut) { c.Opening.Teaser = &Span{From: w30, To: w31} },
 			expected: []string{`opening.teaser: not allowed with variant "hook"`},
 		},
 		{
@@ -261,7 +261,7 @@ func TestValidate(t *testing.T) {
 		{
 			name: "subtitle word not kept",
 			cut: func(c *Cut) {
-				c.Subtitles = append(c.Subtitles, Subtitle{Text: "вырезано", From: "w26", To: "w31"})
+				c.Subtitles = append(c.Subtitles, Subtitle{Text: "вырезано", From: "w26", To: w31})
 			},
 			expected: []string{"subtitles[3].to: w31 is not in the main part"},
 		},
