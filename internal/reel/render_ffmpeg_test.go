@@ -117,7 +117,7 @@ func TestRenderWithFFmpeg(t *testing.T) {
 
 // renderSynthetic renders the cut of the synthetic source and returns the result and the reel; the time of the
 // render is logged (the speed of the animations: compare with TestRenderWithFFmpeg).
-func renderSynthetic(t *testing.T, cut string) (*RenderResult, string) {
+func renderSynthetic(t *testing.T, cut string) (result *RenderResult, video string) {
 	t.Helper()
 
 	dir := t.TempDir()
@@ -144,7 +144,7 @@ func renderSynthetic(t *testing.T, cut string) (*RenderResult, string) {
 
 	renderer := NewRenderer(runner, burner, &config.Reel{TopbarLeft: "tg: test", TopbarRight: "2x"}, &config.Subtitles{}, log)
 	started := time.Now()
-	result, err := renderer.Render(t.Context(), &RenderData{Cut: cutPath, Out: round})
+	result, err = renderer.Render(t.Context(), &RenderData{Cut: cutPath, Out: round})
 	require.NoError(t, err)
 	t.Logf("render of %.2f s of the reel took %s", result.Timeline.Duration, time.Since(started).Round(time.Millisecond))
 	assert.Empty(t, result.FontFallbacks)

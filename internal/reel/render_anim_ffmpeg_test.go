@@ -90,9 +90,11 @@ func countAbove(t *testing.T, path string, at float64, r region, level byte) int
 
 	crop := "crop=" + strconv.Itoa(r.w) + ":" + strconv.Itoa(r.h) + ":" + strconv.Itoa(r.x) + ":" + strconv.Itoa(r.y) +
 		",format=yuv444p"
-	out, err := exec.CommandContext(t.Context(), "ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error",
-		"-ss", strconv.FormatFloat(at, 'f', 3, 64), "-i", path, "-frames:v", "1", "-vf", crop, "-f", "rawvideo",
-		"-").Output()
+	args := []string{
+		"-hide_banner", "-nostdin", "-loglevel", "error", "-ss", strconv.FormatFloat(at, 'f', 3, 64), "-i", path,
+		"-frames:v", "1", "-vf", crop, "-f", "rawvideo", "-",
+	}
+	out, err := exec.CommandContext(t.Context(), "ffmpeg", args...).Output()
 	require.NoError(t, err)
 
 	n := r.w * r.h

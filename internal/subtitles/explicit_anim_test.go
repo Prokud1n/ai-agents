@@ -223,10 +223,10 @@ func TestTypedText(t *testing.T) {
 
 // visible is the shown letters of the lines of a typed hook (without the cursor) and the line whose cursor is shown:
 // the text after an override block that is not the hidden look.
-func visible(lines []string, hidden string) (string, int) {
+func visible(lines []string, hidden string) (text string, cursor int) {
 	var shown strings.Builder
 
-	cursor := -1
+	cursor = -1
 
 	for i, line := range lines {
 		on := true
@@ -247,12 +247,12 @@ func visible(lines []string, hidden string) (string, int) {
 			}
 
 			if on {
-				text := rest[:next]
-				if strings.Contains(text, typewriterCursor) {
+				run := rest[:next]
+				if strings.Contains(run, typewriterCursor) {
 					cursor = i
 				}
 
-				shown.WriteString(strings.ReplaceAll(text, typewriterCursor, ""))
+				shown.WriteString(strings.ReplaceAll(run, typewriterCursor, ""))
 			}
 
 			rest = rest[next:]

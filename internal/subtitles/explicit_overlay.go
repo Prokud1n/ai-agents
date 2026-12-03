@@ -95,12 +95,12 @@ func (s speedLines) wedges(set int) [][3]point {
 	for i := range speedLinesCount {
 		angle := (float64(i) + speedLinesAngleJitter*(2*noise(set, i, angleNoise)-1)) * step
 
-		edge, clear := s.edgeDistance(angle), s.clearDistance(angle)
-		if edge-clear < speedLinesMinLength {
+		edge, room := s.edgeDistance(angle), s.clearDistance(angle)
+		if edge-room < speedLinesMinLength {
 			continue
 		}
 
-		inner := clear + (edge-clear-speedLinesMinLength)*speedLinesInnerJitter*noise(set, i, innerNoise)
+		inner := room + (edge-room-speedLinesMinLength)*speedLinesInnerJitter*noise(set, i, innerNoise)
 		half := (speedLinesWidthMin + (speedLinesWidthMax-speedLinesWidthMin)*noise(set, i, widthNoise)) / 2 / edge
 
 		out = append(out, [3]point{

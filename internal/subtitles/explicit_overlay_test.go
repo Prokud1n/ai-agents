@@ -21,7 +21,7 @@ func TestSpeedLinesGeometry(t *testing.T) {
 		name  string
 		lines []string
 	}{
-		{name: "a short hook", lines: []string{"ХУК"}},
+		{name: "a short hook", lines: []string{"КОРОТКО"}},
 		{name: "two lines", lines: []string{"ЧТО ВЗЯТЬ", "С СОБОЙ В ЗАЛ"}},
 		{name: "three long lines", lines: []string{"ОЧЕНЬ ДЛИННЫЙ ХУК ИЗ", "ТРЁХ СТРОК ЧТОБЫ ЗАНЯТЬ", "ВСЮ ШИРИНУ КАДРА"}},
 	}
@@ -75,7 +75,7 @@ func TestSpeedLineEvents(t *testing.T) {
 
 	style := DefaultStyle()
 	data := &ExplicitData{Duration: 10, Hook: &ExplicitHook{
-		Lines: []string{"ХУК"}, Start: 2, End: 4.5, Typewriter: true, SpeedLines: true,
+		Lines: []string{"ЛИНИИ"}, Start: 2, End: 4.5, Typewriter: true, SpeedLines: true,
 	}}
 
 	var lines []string
@@ -156,35 +156,16 @@ func TestCameraItemsPlaces(t *testing.T) {
 	t.Parallel()
 
 	style := DefaultStyle()
-	top, bottom := style.topbarSpan()
 	first, _ := cameraRows(&style)
 	items := append(cameraItems(&style), cameraText(timecode(0), cameraTimecodeX, first))
 
 	for i, item := range items {
-		box := item.box
-		assert.True(t, box[0].x >= 0 && box[0].y >= 0 && box[1].x <= FrameWidth && box[1].y <= FrameHeight,
-			"item %d in the frame: %v", i, box)
-		if i == cameraFrameItem { // the corners of the frame: their arms above the top line and under the subtitles
-			box = [2]point{box[0], {x: box[1].x, y: box[0].y + cameraArm}}
-		}
-
-		assert.True(t, box[1].y <= float64(top) || box[0].y >= float64(bottom), "item %d clear of the top line: %v",
-			i, box)
-
-		if box[1].y < float64(style.Layout.MarginTop) {
-			continue
-		}
-
-		// Under the subtitles' top: only the corners of the frame (around everything) and what is under their lines.
-		if i != cameraFrameItem {
-			assert.GreaterOrEqual(t, box[0].y, float64(style.Layout.MarginTop+style.Layout.MaxLines*style.Text.Size),
-				"item %d under the subtitles: %v", i, box)
-		}
+		assertCameraBox(t, i, item.box, &style)
 	}
 
 	for i := range items {
 		for j := range i {
-			if i == cameraFrameItem || j == cameraFrameItem || i == cameraFocusItem || j == cameraFocusItem {
+			if cornerItem(i) || cornerItem(j) {
 				continue // the corners stand around the others
 			}
 
@@ -192,6 +173,34 @@ func TestCameraItemsPlaces(t *testing.T) {
 			apart := a[1].x <= b[0].x || b[1].x <= a[0].x || a[1].y <= b[0].y || b[1].y <= a[0].y
 			assert.True(t, apart, "items %d and %d: %v %v", j, i, b, a)
 		}
+	}
+}
+
+// cornerItem: the item of cameraItems is the corners of the frame or of the autofocus.
+func cornerItem(i int) bool {
+	return i == cameraFrameItem || i == cameraFocusItem
+}
+
+// assertCameraBox: the box of the item i is in the frame, clear of the top line and, under the top of the subtitles,
+// under their lines (the corners of the frame are checked by their arms at the top).
+func assertCameraBox(t *testing.T, i int, box [2]point, style *Style) {
+	t.Helper()
+
+	top, bottom := style.topbarSpan()
+
+	assert.True(t, box[0].x >= 0 && box[0].y >= 0 && box[1].x <= FrameWidth && box[1].y <= FrameHeight,
+		"item %d in the frame: %v", i, box)
+
+	if i == cameraFrameItem {
+		box = [2]point{box[0], {x: box[1].x, y: box[0].y + cameraArm}}
+	}
+
+	assert.True(t, box[1].y <= float64(top) || box[0].y >= float64(bottom), "item %d clear of the top line: %v",
+		i, box)
+
+	if box[1].y >= float64(style.Layout.MarginTop) {
+		assert.GreaterOrEqual(t, box[0].y, float64(style.Layout.MarginTop+style.Layout.MaxLines*style.Text.Size),
+			"item %d under the subtitles: %v", i, box)
 	}
 }
 

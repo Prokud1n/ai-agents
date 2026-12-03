@@ -68,7 +68,7 @@ func TestSubtitleHeard(t *testing.T) {
 
 	cut := &Cut{Subtitles: []Subtitle{
 		{Text: teaserText, From: w4, To: w5, Part: TeaserSubtitlePart},
-		{Text: "через стык", From: w7, To: w1},
+		{Text: "через склейку", From: w7, To: w1},
 		{Text: "те же слова", From: w4, To: w5},
 	}}
 
