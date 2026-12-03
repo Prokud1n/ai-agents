@@ -862,6 +862,26 @@ CRITICAL, затем HIGH; таблица кругов — длина, верд�
 `workflow/editor/style.md` (стиль тренера), `rubric.md` (рубрика контролёра), `cut.md` (формат `cut.json`).
 
 На macOS терминалу IDE может не хватать доступа к `~/Downloads`/`~/Desktop` — тогда положите исходник в `./edits/src/`.
+## Инструменты Монтажёра для агентов (`make reel`, W1)
+
+Прототип нового монтажа рядом с продуктовым конвейером (`make edit` и `media-worker` он не трогает): что и как
+монтировать, решают агенты Claude Code и пишут `cut.json`, а `cmd/reel` — набор команд, которые исполняют и меряют.
+Запускается на хосте: нужны `ffmpeg`/`ffprobe` в PATH (для рендера — с libass, например из Homebrew) и
+`OPENAI_API_KEY` в `.env` (только для `transcribe`); Docker, Postgres, Redis, S3 и Telegram не нужны. Данные прогона —
+`edits/<slug>/` (в `.gitignore`), форматы файлов — типы пакета `internal/reel`.
+
+```bash
+make reel ARGS="help"                                                   # список команд
+make reel ARGS="transcribe -in edits/clip/src.mov -out edits/clip"     # transcript.json, levels.json, source.json
+make reel ARGS="validate -cut edits/clip/v1/cut.json"                  # проверка решения агента; ошибки — код 1
+```
+
+`transcribe` не перезаписывает готовый `transcript.json` (id слов общие для всех кругов): без `-force` досчитывает
+только недостающие `levels.json`/`source.json` (без Whisper), а если есть все три — ошибка; заново — с `-force`.
+Коды выхода: 0 — успех, 1 — `cut.json` невалиден, 2 — ошибка командной строки, 3 — сбой команды (нет файлов,
+ffmpeg, Whisper).
+
+`render`, `measure`, `retranscribe` и `frames` пока отвечают «not implemented yet» (задачи W1.2/W1.3).
 
 ## Разработка
 

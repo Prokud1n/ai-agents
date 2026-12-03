@@ -40,8 +40,9 @@ argument-hint: <путь к видео> [подпись тренера]
    <подпись или «нет»>
    ```
 5. Транскрипция (timeout 600000): `make reel ARGS="transcribe -in DIR/src.<ext> -out DIR"`. Проверь, что появились
-   `transcript.json`, `levels.json`, `source.json`. (`transcribe` не перезаписывает `transcript.json` без `-force`;
-   каталог здесь всегда новый — slug с суффиксом, — так что `-force` не нужен.) Ошибка — покажи человеку последние строки вывода и остановись
+   `transcript.json`, `levels.json`, `source.json`. (`transcribe` не перезаписывает `transcript.json` без `-force`:
+   каталог здесь всегда новый — slug с суффиксом. Если транскрипция прервалась после `transcript.json`, повтор той же
+   команды без `-force` досчитает недостающие `levels.json`/`source.json` без Whisper.) Ошибка — покажи человеку последние строки вывода и остановись
    (частая причина — нет `OPENAI_API_KEY` в `.env` или ffmpeg).
 
 Человеку: `DIR: edits/<slug> — исходник <duration из source.json> с, транскрипт готов`.

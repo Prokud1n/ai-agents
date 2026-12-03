@@ -15,6 +15,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   independent `reel-critic` subagent (reads the measurements and frames but not the editor's brief, writes
   `vN/review.md` with APPROVED or CHANGES); `edits/<slug>/report.md` names the best version and the rounds. The
   trainer's style, the critic's rubric and the `cut.json` format for the agents are in `workflow/editor/`.
+- Editor workflow tools (W1.0): `cmd/reel` (`make reel ARGS="…"`), one binary with the commands `transcribe`,
+  `validate`, `render`, `measure`, `retranscribe`, `frames` (the last four answer «not implemented yet» until W1.2/W1.3).
+  `reel transcribe -in SRC -out DIR` writes `transcript.json` (the Whisper transcript with the loudness of the source,
+  every word with a stable id `w<index>` and its segment), `levels.json` (the sound level in 10 ms windows with the
+  noise floor, the loud speech and the threshold of speech of the rough cut) and `source.json` (ffprobe and the
+  brightness of the picture). `reel validate -cut CUT [-dir DIR]` checks the decision of the editor agent
+  (`cut.json`) against the transcript and lists all the errors with their fields (exit code 1) or prints a summary;
+  the hook ends on the word `opening.hook.until` (2.0–3.5 s), titles go after it. An existing `transcript.json` is
+  kept unless `-force` (only the missing levels.json/source.json are made) (the word ids are shared by all the rounds). Exit codes: 1 invalid cut, 2 command line, 3 failure.
+  The contracts of all the files of a run are the types of `internal/reel`; the product editor is unchanged.
 - Selection reliability (T3.29): a screen note whose start the editor cut is moved onto the first kept word after it
   when the media worker would show it there anyway; otherwise the check tells the model which note («раздел «ошибка
   2»»), on which word and time it stands, which words around it are cut (and by which field), the nearest kept word and

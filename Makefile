@@ -1,4 +1,4 @@
-.PHONY: setup run build test lint fmt check up down logs migrate migrate-down transcribe roughcut subtitles media-image agent-run edit test-integration redis-test-up redis-test-down s3-test-up s3-test-down kb-ingest kb-search kb-delete kb-reembed
+.PHONY: setup run build test lint fmt check up down logs migrate migrate-down transcribe roughcut subtitles reel media-image agent-run edit test-integration redis-test-up redis-test-down s3-test-up s3-test-down kb-ingest kb-search kb-delete kb-reembed
 
 GOLANGCI_LINT := ./scripts/golangci-lint.sh
 
@@ -114,6 +114,11 @@ migrate-down:
 # make transcribe ARGS="-in video.mp4 [-lang ru] [-out result.json]"; needs ffmpeg and OPENAI_API_KEY (.env)
 transcribe:
 	set -a; [ -f .env ] && . ./.env; [ -f .env.local ] && . ./.env.local; set +a; go run ./cmd/transcribe $(ARGS)
+
+# make reel ARGS="transcribe -in edits/x/src.mov -out edits/x" | ARGS="validate -cut edits/x/v1/cut.json" | ARGS="help"
+# Tools of the editor workflow (W1); transcribe needs ffmpeg and OPENAI_API_KEY (.env). See README.
+reel:
+	set -a; [ -f .env ] && . ./.env; [ -f .env.local ] && . ./.env.local; set +a; go run ./cmd/reel $(ARGS)
 
 # make roughcut ARGS="-in video.mp4 [-transcript transcript.json] [-out roughcut] [-plan-only] [-plan plan.json]"
 # Needs ffmpeg; without -transcript it transcribes the video first (OPENAI_API_KEY in .env). See README.
