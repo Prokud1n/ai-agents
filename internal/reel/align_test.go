@@ -25,7 +25,7 @@ func TestNormalize(t *testing.T) {
 		input    string
 		expected []string
 	}{
-		{name: "case and punctuation", input: "Ну, Привет!", expected: []string{"ну", "привет"}},
+		{name: "case and punctuation", input: "Ну, Привет!", expected: []string{wordWell, "привет"}},
 		{name: "yo", input: "Ещё всё", expected: []string{"еще", "все"}},
 		{name: "hyphens and dashes", input: "кто-то — онлайн-тренировка", expected: []string{"кто", "то", "онлайн", "тренировка"}},
 		{name: "digits stay", input: "3 подхода по 10", expected: []string{"3", "подхода", "по", "10"}},
@@ -81,18 +81,18 @@ func TestCompare(t *testing.T) {
 		{name: "the same", intended: "раз два три", heard: "Раз, два, три.", expectedMatch: 1, expected: []RetranscribeDiff{}},
 		{
 			name: "a word lost at a joint", intended: "раз два три четыре", heard: "раз два четыре", expectedMatch: 0.75,
-			expected: []RetranscribeDiff{{ReelTime: 2, NearJoint: new(2.2), Intended: "три", Kind: MissingDiffKind}},
+			expected: []RetranscribeDiff{{ReelTime: 2, NearJoint: new(2.2), Intended: wordThree, Kind: MissingDiffKind}},
 		},
 		{
 			name: "a cut word", intended: "сделай упражнение правильно", heard: "сделай упражне правильно", expectedMatch: 0.667,
 			expected: []RetranscribeDiff{{ReelTime: 1, Intended: "упражнение", Heard: "упражне", Kind: ChangedDiffKind}},
 		},
 		{
-			name: "a tail of a cut phrase", intended: "раз два", heard: "раз два ну", heardStart: 8.5, expectedMatch: 1,
-			expected: []RetranscribeDiff{{ReelTime: 10.5, NearJoint: new(10.0), Heard: "ну", Kind: ExtraDiffKind}},
+			name: "a tail of a cut phrase", intended: oneTwo, heard: "раз два ну", heardStart: 8.5, expectedMatch: 1,
+			expected: []RetranscribeDiff{{ReelTime: 10.5, NearJoint: new(10.0), Heard: wordWell, Kind: ExtraDiffKind}},
 		},
-		{name: "nothing heard", intended: "раз", expectedMatch: 0, expected: []RetranscribeDiff{
-			{ReelTime: 0, Intended: "раз", Kind: MissingDiffKind},
+		{name: "nothing heard", intended: wordOne, expectedMatch: 0, expected: []RetranscribeDiff{
+			{ReelTime: 0, Intended: wordOne, Kind: MissingDiffKind},
 		}},
 		{name: "nothing at all", expectedMatch: 1, expected: []RetranscribeDiff{}},
 	}

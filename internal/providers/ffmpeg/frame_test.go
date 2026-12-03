@@ -1,6 +1,7 @@
 package ffmpeg
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -71,17 +72,17 @@ func TestFrameFilter(t *testing.T) {
 	}{
 		{
 			name:     "pad without a caption",
-			input:    FrameData{Width: 360, Height: 640, Fit: PadFitMode, Caption: "1.00 s", FontDir: "fonts"},
+			input:    FrameData{Width: 360, Height: 640, Fit: PadFitMode, Caption: "1.00 s", FontDir: testFontsName},
 			contains: []string{"scale=360:640:force_original_aspect_ratio=decrease", "pad=360:640"},
 			missing:  []string{"drawtext"},
 		},
 		{
 			name:  "crop, tone map and a caption",
-			input: FrameData{Width: 360, Height: 640, Fit: CropFitMode, ToneMap: true, Caption: "12.31 s cut -1f", FontDir: "fonts", FontName: testFontName},
+			input: FrameData{Width: 360, Height: 640, Fit: CropFitMode, ToneMap: true, Caption: "12.31 s cut -1f", FontDir: testFontsName, FontName: testFontName},
 			contains: []string{
 				"crop=360:640", "tonemap=hable", "drawtext=fontfile=" + testFontName + ":text='12.31 s cut -1f'",
 			},
-			expectedDir: "fonts",
+			expectedDir: testFontsName,
 		},
 		{
 			name:     "unsafe characters of a caption are dropped",
@@ -148,8 +149,10 @@ func TestRunnerFrameAndLoudness(t *testing.T) {
 	drawtext, err := r.HasFilter(ctx, "drawtext")
 	require.NoError(t, err)
 
-	if drawtext {
-		data.FontDir, data.FontName = filepath.Join("..", "..", "..", "assets", "fonts"), testFontName
+	// The fonts of the repository; the media image runs the tests without them (the frame goes without a caption).
+	fonts := filepath.Join("..", "..", "..", "assets", "fonts")
+	if _, err := os.Stat(filepath.Join(fonts, testFontName)); err == nil && drawtext {
+		data.FontDir, data.FontName = fonts, testFontName
 	}
 
 	frame, err := r.Frame(ctx, data)

@@ -20,10 +20,10 @@ import (
 // between the second and the third, a joint in that pause and one in the middle of the last word.
 var (
 	roundWords = []whisper.Word{
-		{Word: "раз", Start: 0.2, End: 0.8},
-		{Word: "два", Start: 0.9, End: 1.5},
-		{Word: "три", Start: 2.2, End: 2.8},
-		{Word: "четыре", Start: 2.9, End: 3.6},
+		{Word: wordOne, Start: 0.2, End: 0.8},
+		{Word: wordTwo, Start: 0.9, End: 1.5},
+		{Word: wordThree, Start: 2.2, End: 2.8},
+		{Word: wordFour, Start: 2.9, End: 3.6},
 	}
 	roundDuration = 4.0
 )
@@ -41,12 +41,12 @@ func discardLog() *slog.Logger {
 func roundTimeline() *Timeline {
 	t := &Timeline{
 		Duration: roundDuration, FPS: "30/1",
-		Parts: []TimelinePart{{Kind: MainPartKind, From: "w0", To: "w3", SrcStart: 0, SrcEnd: roundDuration, ReelEnd: roundDuration, Zoom: 1}},
+		Parts: []TimelinePart{{Kind: MainPartKind, From: w0, To: w3, SrcStart: 0, SrcEnd: roundDuration, ReelEnd: roundDuration, Zoom: 1}},
 		Joints: []TimelineJoint{
-			{ReelTime: 1.85, WordBefore: "w1", WordAfter: "w2", Kind: CutJointKind},
-			{ReelTime: 3.25, WordBefore: "w3", WordAfter: "w3", Kind: PauseJointKind},
+			{ReelTime: 1.85, WordBefore: w1, WordAfter: w2, Kind: CutJointKind},
+			{ReelTime: 3.25, WordBefore: w3, WordAfter: w3, Kind: PauseJointKind},
 		},
-		Subtitles: []TimelineSubtitle{{Index: 0, Text: "раз два", ReelStart: 0.25, ReelEnd: 1.5}, {Index: 1, Text: "три четыре", ReelStart: 2.1, ReelEnd: 3.6}},
+		Subtitles: []TimelineSubtitle{{Index: 0, Text: oneTwo, ReelStart: 0.25, ReelEnd: 1.5}, {Index: 1, Text: "три четыре", ReelStart: 2.1, ReelEnd: 3.6}},
 		Titles:    []TimelineTitle{{Index: 0, Kind: SectionTitleKind, Text: "ТРИ", ReelStart: 2.3, ReelEnd: 3.6}},
 		Hook:      &TimelineHook{ReelStart: 0, ReelEnd: 2, Lines: []string{"ХУК"}},
 	}
@@ -61,9 +61,9 @@ func roundTimeline() *Timeline {
 func roundCut() *Cut {
 	return &Cut{
 		Version:   CutVersion,
-		Segments:  []CutSegment{{From: "w0", To: "w3", Zoom: 1}},
-		Subtitles: []Subtitle{{Text: "раз два", From: "w0", To: "w1"}, {Text: "три четыре", From: "w2", To: "w3"}},
-		Titles:    []Title{{Text: "ТРИ", Kind: SectionTitleKind, At: "w2", Until: UntilEnd}},
+		Segments:  []CutSegment{{From: w0, To: w3, Zoom: 1}},
+		Subtitles: []Subtitle{{Text: oneTwo, From: w0, To: w1}, {Text: "три четыре", From: w2, To: w3}},
+		Titles:    []Title{{Text: "ТРИ", Kind: SectionTitleKind, At: w2, Until: UntilEnd}},
 	}
 }
 
@@ -195,15 +195,15 @@ func TestScanTeaserSubtitle(t *testing.T) {
 	tl := &Timeline{
 		Parts: []TimelinePart{{Kind: TeaserPartKind}, {Kind: MainPartKind}},
 		Words: []TimelineWord{
-			{ID: "w5", ReelStart: 0.3, ReelEnd: 0.6, Part: 0},
-			{ID: "w1", ReelStart: 2.0, ReelEnd: 2.4, Part: 1},
-			{ID: "w5", ReelStart: 4.0, ReelEnd: 4.3, Part: 1},
+			{ID: w5, ReelStart: 0.3, ReelEnd: 0.6, Part: 0},
+			{ID: w1, ReelStart: 2.0, ReelEnd: 2.4, Part: 1},
+			{ID: w5, ReelStart: 4.0, ReelEnd: 4.3, Part: 1},
 		},
 		Subtitles: []TimelineSubtitle{{Index: 0, ReelStart: 0.4, ReelEnd: 0.6}, {Index: 1, ReelStart: 3.9, ReelEnd: 4.3}},
 	}
 	cut := &Cut{Subtitles: []Subtitle{
-		{From: "w5", To: "w5", Part: TeaserSubtitlePart},
-		{From: "w5", To: "w5"},
+		{From: w5, To: w5, Part: TeaserSubtitlePart},
+		{From: w5, To: w5},
 	}}
 
 	got := (&soundScan{}).subtitles(tl, cut)

@@ -47,7 +47,7 @@ func TestRetranscribe(t *testing.T) {
 	assert.Equal(t, "раз два ну четыре", r.Heard)
 	assert.InDelta(t, 0.75, r.Match, 1e-9)
 	assert.Equal(t, []RetranscribeDiff{
-		{ReelTime: 2.2, NearJoint: new(1.85), Intended: "три", Heard: "ну", Kind: ChangedDiffKind},
+		{ReelTime: 2.2, NearJoint: new(1.85), Intended: wordThree, Heard: wordWell, Kind: ChangedDiffKind},
 	}, r.Diffs)
 
 	saved, err := Load[Retranscribe](result.Path)
@@ -70,14 +70,14 @@ func TestIntendedTokens(t *testing.T) {
 	t.Parallel()
 
 	transcript := &Transcript{Words: []Word{
-		{ID: "w0", Word: "Ещё"}, {ID: "w1", Word: "кто-то"}, {ID: "w2", Word: "пришёл."},
+		{ID: w0, Word: "Ещё"}, {ID: w1, Word: "кто-то"}, {ID: w2, Word: "пришёл."},
 	}}
 	tl := &Timeline{Words: []TimelineWord{
-		{ID: "w2", ReelStart: 0.5}, // the teaser repeats a word of the main part
-		{ID: "w0", ReelStart: 2},
-		{ID: "w1", ReelStart: 2.5},
-		{ID: "w9", ReelStart: 2.8}, // not in the transcript
-		{ID: "w2", ReelStart: 3},
+		{ID: w2, ReelStart: 0.5}, // the teaser repeats a word of the main part
+		{ID: w0, ReelStart: 2},
+		{ID: w1, ReelStart: 2.5},
+		{ID: w9, ReelStart: 2.8}, // not in the transcript
+		{ID: w2, ReelStart: 3},
 	}}
 
 	assert.Equal(t, []Token{
