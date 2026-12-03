@@ -825,7 +825,8 @@ make edit OUT=./edits/clip                                       # докача�
 видит рассуждений монтажёра и судит готовый рилс по замерам и кадрам.
 
 **Что нужно на Mac**
-- Go (версия из `go.mod`) и ffmpeg с libass: `brew install go ffmpeg` (проверка: `ffmpeg -filters | grep ass`).
+- Go (версия из `go.mod`), ffmpeg с libass и jq: `brew install go ffmpeg jq` (проверка: `ffmpeg -filters | grep ass`).
+  jq обязателен: через него агенты читают длинные JSON, а контролёр — `cut.json` без заметок монтажёра.
 - `OPENAI_API_KEY` в `.env` (Whisper: транскрипция исходника и повторная расшифровка рилс; `make reel` читает `.env`).
 - Claude Code: `claude` в корне репозитория (команды и субагенты подхватываются из `.claude/`).
 - Чтобы прогон не останавливался на подтверждениях, разрешите в `.claude/settings.local.json` (он в `.gitignore`):
@@ -833,12 +834,15 @@ make edit OUT=./edits/clip                                       # докача�
   {
     "permissions": {
       "allow": [
-        "Bash(make reel:*)", "Bash(go run ./cmd/reel:*)", "Bash(ffmpeg:*)", "Bash(ffprobe:*)",
-        "Bash(jq:*)", "Bash(mkdir -p edits/:*)", "Bash(ln -s:*)", "Edit(edits/**)"
+        "Bash(make reel:*)", "Bash(go run ./cmd/reel:*)", "Bash(jq:*)",
+        "Bash(mkdir -p edits/:*)", "Edit(edits/**)"
       ]
     }
   }
   ```
+  `ffmpeg`, `ffprobe` и `ln -s` сюда намеренно не входят: агенты читают недоверенный ввод (расшифровку, подпись), а
+  эти команды могут писать куда угодно. Кадры исходника агент берёт через `make reel ARGS="frames …"`; симлинк
+  исходника `/reel` создаёт один раз — подтвердите его.
 
 **Запуск**
 ```text
