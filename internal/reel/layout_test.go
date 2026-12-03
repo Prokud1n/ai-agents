@@ -264,6 +264,10 @@ func TestUnderHook(t *testing.T) {
 			expected: TimelineSubtitle{ReelStart: 4, ReelEnd: 4.5, UnderHook: ShiftedUnderHook},
 		},
 		{
+			name: "starts under it, less than 0.5 s left after it: hidden", input: TimelineSubtitle{ReelStart: 3.5, ReelEnd: 4.45},
+			expected: TimelineSubtitle{ReelStart: 3.5, ReelEnd: 4.45, UnderHook: HiddenUnderHook},
+		},
+		{
 			name: "after it", input: TimelineSubtitle{ReelStart: 4, ReelEnd: 5},
 			expected: TimelineSubtitle{ReelStart: 4, ReelEnd: 5},
 		},

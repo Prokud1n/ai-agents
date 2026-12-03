@@ -107,6 +107,19 @@ func TestRenderWithFFmpeg(t *testing.T) {
 	t.Parallel()
 	requireFFmpeg(t)
 
+	result, video := renderSynthetic(t, renderTestCut)
+	tl := result.Timeline
+
+	assertTimeline(t, tl)
+	assertReelFile(t, video, tl)
+	assertPicture(t, video, tl)
+}
+
+// renderSynthetic renders the cut of the synthetic source and returns the result and the reel; the time of the
+// render is logged (the speed of the animations: compare with TestRenderWithFFmpeg).
+func renderSynthetic(t *testing.T, cut string) (*RenderResult, string) {
+	t.Helper()
+
 	dir := t.TempDir()
 	src := filepath.Join(dir, testSource)
 	words := renderWords()
@@ -124,26 +137,23 @@ func TestRenderWithFFmpeg(t *testing.T) {
 	round := filepath.Join(dir, "v1")
 	require.NoError(t, os.Mkdir(round, DirMode))
 	cutPath := filepath.Join(round, CutFile)
-	require.NoError(t, os.WriteFile(cutPath, []byte(renderTestCut), FileMode))
+	require.NoError(t, os.WriteFile(cutPath, []byte(cut), FileMode))
 
 	burner, err := subtitles.NewService(runner, &config.Subtitles{FontsDir: testFonts()}, log)
 	require.NoError(t, err)
 
 	renderer := NewRenderer(runner, burner, &config.Reel{TopbarLeft: "tg: test", TopbarRight: "2x"}, &config.Subtitles{}, log)
+	started := time.Now()
 	result, err := renderer.Render(t.Context(), &RenderData{Cut: cutPath, Out: round})
 	require.NoError(t, err)
+	t.Logf("render of %.2f s of the reel took %s", result.Timeline.Duration, time.Since(started).Round(time.Millisecond))
 	assert.Empty(t, result.FontFallbacks)
 
 	saved, err := Load[Timeline](filepath.Join(round, TimelineFile))
 	require.NoError(t, err)
 	assert.InDelta(t, result.Timeline.Duration, saved.Duration, 1e-9)
 
-	video := filepath.Join(round, ReelFile)
-	tl := result.Timeline
-
-	assertTimeline(t, tl)
-	assertReelFile(t, video, tl)
-	assertPicture(t, video, tl)
+	return result, filepath.Join(round, ReelFile)
 }
 
 // testFonts is SUBTITLES_FONTS_DIR when set (the media image), otherwise the repository fonts.

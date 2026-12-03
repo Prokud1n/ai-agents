@@ -709,6 +709,29 @@ part) до звука следующего, если пауза ≤ 0,5 с, ин
 `reel.TestRenderWithFFmpeg` (синтетика: порядок частей по яркости, ч/б тизер, зум, текст в верхней трети, −15 ± 0,5,
 кадры = длина, субтитр под хуком), `TestBuildLayout*`, `TestSubtitleTimes`, `TestUnderHook`, `TestHookZoomOf`,
 `subtitles.TestExplicitTitlePlaces`/`TestExplicitEscaping`, `ffmpeg.TestFramingGraph`, `roughcut.TestCutSpan`/`TestOnsets`.
+- Анимации reel render (W1.5) — механика, решений нет; только в explicit-пути (`BurnExplicit`, продуктовый
+  `BurnSubtitles` не меняется). `subtitles.ExplicitHook.Typewriter` (`explicit_anim.go`: `typewriterSteps` — событие на
+  букву, всё набрано за min(`typewriterTyping` 1,2 с, 60 % хука), потом курсор мигает по 0,4 с, последнее событие —
+  `\fad` выхода; `typedText` — в каждой строке все буквы и два «|»: скрытый в начале (центровка) и курсор после
+  набранного, ненабранное — `\alpha&HFF&`, поэтому буквы не сдвигаются; место и масштаб — как у статичного хука,
+  `selectionOf`). `ExplicitHook.SpeedLines` (`explicit_overlay.go`: `speedLineEvents` — слой 1, набор из 20 клиньев
+  `\p1` каждые 0,08 с за первую 1 с хука, последние 0,3 с `\1a` к FF; клин — от края кадра к хуку, конец не ближе
+  `clearDistance`: круг 40 % ширины и рамка хука + 24 px; случайность — детерминированный `noise`). `ExplicitData.Camera`
+  (тизер, `reel`: 0…`mainStart`) → `cameraEvents`: стиль `Main` (Manrope, тень стиля), 38 px; «● REC» (красная точка —
+  вектор) и таймкод `00:00:00.000` 20 раз в с под верхней строкой (`cameraRows`: низ полосы + `hook.gap`), «4K 30» и
+  батарея строкой ниже (над субтитрами 455), уголки кадра (48/120 px от краёв), рамка AF с центром (540, 760) — под
+  субтитрами, а не в центре верхней половины (там субтитры и REC), «ISO 200 1/60 F1.8» над нижней зоной Instagram;
+  тексты — константы. `ExplicitSubtitle.Reveal` (`revealLines`): строка видна сразу с `\1a`/`\4a` на 65 % прозрачнее
+  стиля, каждое слово с буквой или цифрой (`RevealWords`; «—» берёт вид слова перед ним) — `\t(t,t+80,…)` к стилю от
+  `heard` своего слова; сказанное до начала субтитра (сдвиг под хук) — сразу непрозрачно. `reel.subtitleHeard` — `heard`
+  слов `from..to` в порядке рилс в своей part, `revealTimes` — по порядку, при другом числе слов текста — равномерно от
+  первого до последнего с warn. `underHook`: остаток после хука < `reel.MinShiftedShown` 0,5 с — `hidden`; `warnConfig`
+  — порядок по срезу. Проверка — `subtitles.TestRevealLines`, `TestTypewriterSteps`, `TestTypedText`,
+  `TestExplicitTypewriterHook`, `TestSpeedLinesGeometry`, `TestSpeedLineEvents`, `TestCameraEvents`,
+  `TestCameraItemsPlaces`, `reel.TestRevealTimes`, `TestSubtitleHeard`, `TestUnderHook`, с ffmpeg —
+  `reel.TestRenderAnimationsWithFFmpeg` (пиксели: хук в первом кадре набран меньше, чем в конце; белое у краёв в
+  первые 0,5 с хука и нет после 1,5 с; красная точка REC на тизере; время рендера — в логе, как и у
+  `TestRenderWithFFmpeg`).
 - reel measure/retranscribe/frames (W1.3) — данные контролёра, решений нет. `Measurer` (`measure.go`, чистые функции —
   `levelscan.go`): `reel.SpeechThreshold` — порог `levels.json`, сдвинутый на громкость рилс − громкость исходника
   (`transcript.json`), иначе по уровням рилс (`roughcut.LevelStats`), без контраста — `NoThreshold` (пауз нет,

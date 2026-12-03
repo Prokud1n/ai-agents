@@ -182,6 +182,10 @@ type reelPlan struct {
 	hook      *TimelineHook
 	hookZoom  hookZoom
 	framing   []ffmpeg.FrameSpan
+	// reveals are the moments the words of every subtitle become opaque (subtitle_reveal words; nil — phrase);
+	// uneven are the subtitles whose words did not match the words of the text (revealTimes).
+	reveals [][]float64
+	uneven  []int
 }
 
 // planReel lays the cut out and times its texts.
@@ -196,14 +200,27 @@ func planReel(cut *Cut, files *sourceFiles, duration, rate float64) (*reelPlan, 
 	hook := hookTime(cut, files.transcript, layout, rate)
 	hz := hookZoomOf(layout.parts, hook, cut.Opening.Hook.Zoom)
 
-	return &reelPlan{
+	plan := &reelPlan{
 		layout:    layout,
 		subtitles: subtitleTimes(cut, files.transcript, layout, hook),
 		titles:    titleTimes(cut, files.transcript, layout, hook.ReelEnd),
 		hook:      hook,
 		hookZoom:  hz,
 		framing:   framingSpans(layout.parts, hz),
-	}, nil
+	}
+
+	if cut.SubtitleReveal != PhraseSubtitleReveal {
+		for i, heard := range subtitleHeard(cut, files.transcript, layout) {
+			times, uneven := revealTimes(cut.Subtitles[i].Text, heard)
+			plan.reveals = append(plan.reveals, times)
+
+			if uneven {
+				plan.uneven = append(plan.uneven, i)
+			}
+		}
+	}
+
+	return plan, nil
 }
 
 // renderJob is one render.
@@ -278,14 +295,27 @@ func explicitData(job *renderJob, topbar *config.Reel) *subtitles.ExplicitData {
 		TopbarLeft: topbar.TopbarLeft, TopbarRight: topbar.TopbarRight,
 		Hook: &subtitles.ExplicitHook{
 			Lines: p.hook.Lines, Start: p.hook.ReelStart, End: p.hook.ReelEnd,
-			Select: job.cut.Opening.Hook.Animation == SelectBoxHookAnimation,
+			Select:     job.cut.Opening.Hook.Animation == SelectBoxHookAnimation,
+			Typewriter: job.cut.Opening.Hook.Animation == TypewriterHookAnimation,
+			SpeedLines: job.cut.Opening.Hook.SpeedLines,
 		},
 	}
 
-	for _, s := range p.subtitles {
-		if s.UnderHook != HiddenUnderHook {
-			data.Subtitles = append(data.Subtitles, subtitles.ExplicitSubtitle{Text: s.Text, Start: s.ReelStart, End: s.ReelEnd})
+	if job.cut.Opening.Variant == TeaserOpeningVariant && p.layout.mainStart > 0 {
+		data.Camera = &subtitles.ExplicitSpan{Start: 0, End: p.layout.mainStart}
+	}
+
+	for i, s := range p.subtitles {
+		if s.UnderHook == HiddenUnderHook {
+			continue
 		}
+
+		sub := subtitles.ExplicitSubtitle{Text: s.Text, Start: s.ReelStart, End: s.ReelEnd}
+		if i < len(p.reveals) {
+			sub.Reveal = p.reveals[i]
+		}
+
+		data.Subtitles = append(data.Subtitles, sub)
 	}
 
 	for i, t := range p.titles {
@@ -297,21 +327,15 @@ func explicitData(job *renderJob, topbar *config.Reel) *subtitles.ExplicitData {
 	return data
 }
 
-// warn logs what the render does not draw yet (W1.5), what it changed of the decision (the texts under the hook, the
-// zoom of the hook in the middle of the speech) and what of the configuration it does not use.
+// warn logs what the render changed of the decision (the texts under the hook, the zoom of the hook in the middle of
+// the speech, the words of a subtitle revealed evenly) and what of the configuration it does not use.
 func (r *Renderer) warn(ctx context.Context, cut *Cut, p *reelPlan) {
 	h := cut.Opening.Hook
 
-	if h.SpeedLines {
-		r.log.WarnContext(ctx, "reel: speed_lines are not drawn yet (W1.5)")
-	}
-
-	if h.Animation == TypewriterHookAnimation {
-		r.log.WarnContext(ctx, "reel: the typewriter hook is drawn still with a fade for now (W1.5)")
-	}
-
-	if cut.SubtitleReveal != PhraseSubtitleReveal {
-		r.log.WarnContext(ctx, "reel: subtitle_reveal words is drawn as whole lines fading in for now (W1.5)")
+	for _, i := range p.uneven {
+		r.log.WarnContext(ctx, "reel: the words of a subtitle text do not match its words, they are revealed evenly",
+			"index", i, "text_words", len(subtitles.RevealWords(cut.Subtitles[i].Text)),
+			"text", strings.ReplaceAll(cut.Subtitles[i].Text, LineBreak, " "))
 	}
 
 	if p.hookZoom.midPhrase {
@@ -348,9 +372,14 @@ func (r *Renderer) warnConfig(ctx context.Context) {
 		return
 	}
 
-	for name, text := range map[string]string{"REELS_TOPBAR_LEFT": r.topbar.TopbarLeft, "REELS_TOPBAR_RIGHT": r.topbar.TopbarRight} {
-		if err := editjob.CheckTopbar(text); err != nil {
-			r.log.WarnContext(ctx, "reel: a text of the top line is invalid and not drawn", "variable", name, "error", err)
+	// A slice, not a map: the warnings come in the same order on every run.
+	for _, side := range []struct{ name, text string }{
+		{name: "REELS_TOPBAR_LEFT", text: r.topbar.TopbarLeft},
+		{name: "REELS_TOPBAR_RIGHT", text: r.topbar.TopbarRight},
+	} {
+		if err := editjob.CheckTopbar(side.text); err != nil {
+			r.log.WarnContext(ctx, "reel: a text of the top line is invalid and not drawn", "variable", side.name,
+				"error", err)
 		}
 	}
 }
