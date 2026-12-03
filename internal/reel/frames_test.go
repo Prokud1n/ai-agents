@@ -42,14 +42,38 @@ func readSheet(t *testing.T, path string, n int) image.Image {
 	return img
 }
 
-// runFFmpeg makes a synthetic video.
-func runFFmpeg(t *testing.T, args ...string) {
+// ffmpegOK runs a command that makes a synthetic video.
+func ffmpegOK(t *testing.T, cmd *exec.Cmd) {
 	t.Helper()
-
-	cmd := exec.CommandContext(t.Context(), "ffmpeg", append([]string{"-hide_banner", "-nostdin", "-loglevel", "error", "-y"}, args...)...)
 
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, string(out))
+}
+
+// makeJointVideo writes 2 s of red and 2 s of blue, a joint between them at 2 s.
+func makeJointVideo(t *testing.T, path string) {
+	t.Helper()
+
+	ffmpegOK(t, exec.CommandContext(t.Context(), "ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y",
+		"-f", "lavfi", "-i", "color=c=red:s=180x320:r=30:d=2", "-f", "lavfi", "-i", "color=c=blue:s=180x320:r=30:d=2",
+		"-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]", "-map", "[v]", "-c:v", "mpeg4", "-q:v", "2", path))
+}
+
+// makeSourceVideo writes a red landscape 320×180 picture, stored on its side (shown upright) if turned.
+func makeSourceVideo(t *testing.T, path string, turned bool) {
+	t.Helper()
+
+	plain := filepath.Join(t.TempDir(), "plain.mp4")
+	ffmpegOK(t, exec.CommandContext(t.Context(), "ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y",
+		"-f", "lavfi", "-i", "color=c=red:s=320x180:r=30:d=1", "-c:v", "mpeg4", "-q:v", "2", plain))
+
+	rotation := "0"
+	if turned {
+		rotation = "90"
+	}
+
+	ffmpegOK(t, exec.CommandContext(t.Context(), "ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y",
+		"-display_rotation", rotation, "-i", plain, "-c", "copy", path))
 }
 
 // hasDrawtext: the ffmpeg of the test draws captions.
@@ -127,9 +151,7 @@ func TestFramesJointSidesWithFFmpeg(t *testing.T) {
 	requireFFmpeg(t)
 
 	round := t.TempDir()
-	runFFmpeg(t, "-f", "lavfi", "-i", "color=c=red:s=180x320:r=30:d=2", "-f", "lavfi", "-i", "color=c=blue:s=180x320:r=30:d=2",
-		"-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]", "-map", "[v]", "-c:v", "mpeg4", "-q:v", "2",
-		filepath.Join(round, ReelFile))
+	makeJointVideo(t, filepath.Join(round, ReelFile))
 	require.NoError(t, Save(filepath.Join(round, TimelineFile), &Timeline{
 		Duration: 4, FPS: "30/1", Joints: []TimelineJoint{{ReelTime: 2, Kind: CutJointKind}},
 	}))
@@ -169,11 +191,11 @@ func TestFramesOfRotatedSourceWithFFmpeg(t *testing.T) {
 	requireFFmpeg(t)
 
 	tests := []struct {
-		name     string
-		rotation []string
-		filled   bool
+		name   string
+		turned bool
+		filled bool
 	}{
-		{name: "stored on its side, shown upright: fills the frame", rotation: []string{"-display_rotation", "90"}, filled: true},
+		{name: "stored on its side, shown upright: fills the frame", turned: true, filled: true},
 		{name: "landscape: padded above and below"},
 	}
 
@@ -182,9 +204,7 @@ func TestFramesOfRotatedSourceWithFFmpeg(t *testing.T) {
 			t.Parallel()
 
 			run := t.TempDir()
-			plain := filepath.Join(t.TempDir(), "plain.mp4")
-			runFFmpeg(t, "-f", "lavfi", "-i", "color=c=red:s=320x180:r=30:d=1", "-c:v", "mpeg4", "-q:v", "2", plain)
-			runFFmpeg(t, append(append(tt.rotation, "-i", plain), "-c", "copy", filepath.Join(run, testSource))...)
+			makeSourceVideo(t, filepath.Join(run, testSource), tt.turned)
 
 			result, err := newTestFramer().Frames(t.Context(), &FramesData{Dir: run, At: []float64{0.5}})
 			require.NoError(t, err)
