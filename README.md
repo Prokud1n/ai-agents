@@ -817,6 +817,48 @@ make edit OUT=./edits/clip                                       # докача�
   модель за `UsageMeter`, правка «убери заголовок») и шаг compose-smoke «Editor without
   Telegram» (бинарь, проверки аргументов и OUT, прогон без ключей до отказа воркера).
 
+## Workflow Монтажёра (прототип)
+
+Монтаж рилс агентами Claude Code — рядом с продуктовым Монтажёром, без Docker, Telegram, Postgres, Redis и S3. Агенты
+решают содержание (что оставить, хук, субтитры, заголовки, зумы) и пишут `cut.json`; программа `cmd/reel` только
+исполняет и меряет. Монтажёр (`reel-editor`) и независимый контролёр (`reel-critic`) общаются файлами, контролёр не
+видит рассуждений монтажёра и судит готовый рилс по замерам и кадрам.
+
+**Что нужно на Mac**
+- Go (версия из `go.mod`) и ffmpeg с libass: `brew install go ffmpeg` (проверка: `ffmpeg -filters | grep ass`).
+- `OPENAI_API_KEY` в `.env` (Whisper: транскрипция исходника и повторная расшифровка рилс; `make reel` читает `.env`).
+- Claude Code: `claude` в корне репозитория (команды и субагенты подхватываются из `.claude/`).
+- Чтобы прогон не останавливался на подтверждениях, разрешите в `.claude/settings.local.json` (он в `.gitignore`):
+  ```json
+  {
+    "permissions": {
+      "allow": [
+        "Bash(make reel:*)", "Bash(go run ./cmd/reel:*)", "Bash(ffmpeg:*)", "Bash(ffprobe:*)",
+        "Bash(jq:*)", "Bash(mkdir -p edits/:*)", "Bash(ln -s:*)", "Edit(edits/**)"
+      ]
+    }
+  }
+  ```
+
+**Запуск**
+```text
+/reel ~/Movies/clip.mov                        # рилс из видео
+/reel "edits/src/мой ролик.mov" сделай 40 секунд, начни с вопроса про колени
+/reel-fix clip убери второй пример, хук короче  # правка к последней версии
+```
+- `/reel`: каталог `edits/<slug>/` (slug — имя файла; занят — `-2`, `-3`), симлинк исходника `src.<ext>`, транскрипция
+  (`reel transcribe`); затем до 3 кругов: монтажёр пишет `vN/brief.md` и `vN/cut.json` → `reel validate` (ошибки — тому
+  же монтажёру, до 2 раз) → `reel render` → `reel measure`, `retranscribe`, `frames` → контролёр пишет `vN/review.md`
+  с вердиктом `APPROVED` (стоп) или `CHANGES` (следующий круг с его находками). В чате — строка на круг и итог.
+- `/reel-fix <slug> <правка>`: новый круг от последней версии с правкой тренера, затем контролёр; до 2 кругов.
+
+**Результаты** — `edits/<slug>/` (в `.gitignore`): `report.md` (лучшая версия: APPROVED, иначе с наименьшим числом
+CRITICAL, затем HIGH; таблица кругов — длина, вердикт, находки по уровням, время круга; оставшиеся находки; путь к рилс),
+`vN/reel.mp4`, `vN/review.md`, замеры и кадры круга, `requests.md` (подпись и правки). Документы для агентов:
+`workflow/editor/style.md` (стиль тренера), `rubric.md` (рубрика контролёра), `cut.md` (формат `cut.json`).
+
+На macOS терминалу IDE может не хватать доступа к `~/Downloads`/`~/Desktop` — тогда положите исходник в `./edits/src/`.
+
 ## Разработка
 
 Правила — в [AGENTS.md](AGENTS.md) и [CODE_STYLE.md](CODE_STYLE.md). Проверки: `make check` (lint + `go test -race`).

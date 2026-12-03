@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Editor workflow prototype on Claude Code agents (W1.4): `/reel <video> [caption]` and `/reel-fix <slug> <revision>`
+  (`.claude/commands/`) run up to 3 (fix: 2) rounds of the `reel-editor` subagent (writes `vN/brief.md` and
+  `vN/cut.json`, validates it with `reel validate`), `reel render`, `reel measure`/`retranscribe`/`frames` and the
+  independent `reel-critic` subagent (reads the measurements and frames but not the editor's brief, writes
+  `vN/review.md` with APPROVED or CHANGES); `edits/<slug>/report.md` names the best version and the rounds. The
+  trainer's style, the critic's rubric and the `cut.json` format for the agents are in `workflow/editor/`.
 - Selection reliability (T3.29): a screen note whose start the editor cut is moved onto the first kept word after it
   when the media worker would show it there anyway; otherwise the check tells the model which note («раздел «ошибка
   2»»), on which word and time it stands, which words around it are cut (and by which field), the nearest kept word and
