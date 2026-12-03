@@ -115,6 +115,23 @@ func speechThreshold(floor, loud float64) float64 {
 	return floor + max(minSpeechAboveFloor, (loud-floor)*speechShareOfRange)
 }
 
+// LevelStats is levelStats for the reel tools (internal/reel, levels.json): the noise floor and the loud speech of
+// the sound, dBFS; ok false without levels.
+func LevelStats(l *ffmpeg.Levels) (floor, loud float64, ok bool) {
+	return levelStats(l)
+}
+
+// SpeechThreshold is speechThreshold for the reel tools: the level speech is above, dBFS.
+func SpeechThreshold(floor, loud float64) float64 {
+	return speechThreshold(floor, loud)
+}
+
+// HasLevelContrast reports whether the sound tells speech from silence (minLevelContrast between the floor and the
+// loud speech): the cut uses the levels only then.
+func HasLevelContrast(floor, loud float64) bool {
+	return loud-floor >= minLevelContrast
+}
+
 // soundLevelsOf are the levels of the sound for the decisions log; nil without levels.
 func soundLevelsOf(l *ffmpeg.Levels) *SoundLevels {
 	floor, loud, ok := levelStats(l)

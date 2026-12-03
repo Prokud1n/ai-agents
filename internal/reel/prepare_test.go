@@ -1,0 +1,209 @@
+package reel
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/Prokud1n/ai-agents/internal/config"
+	"github.com/Prokud1n/ai-agents/internal/providers/ffmpeg"
+	"github.com/Prokud1n/ai-agents/internal/providers/whisper"
+	"github.com/Prokud1n/ai-agents/internal/transcription"
+)
+
+const requireFFmpegEnv = "FFMPEG_TESTS_REQUIRED"
+
+func requireFFmpeg(t *testing.T) {
+	t.Helper()
+
+	_, ffmpegErr := exec.LookPath("ffmpeg")
+	_, ffprobeErr := exec.LookPath("ffprobe")
+
+	if ffmpegErr == nil && ffprobeErr == nil {
+		return
+	}
+
+	if os.Getenv(requireFFmpegEnv) != "" {
+		t.Fatalf("ffmpeg/ffprobe not found in PATH: %v, %v", ffmpegErr, ffprobeErr)
+	}
+
+	t.Skip("ffmpeg/ffprobe not found in PATH")
+}
+
+// fakeWhisper stands for the Whisper API: it hears the words it was given (synthetic, in its own words) in the
+// uploaded audio.
+type fakeWhisper struct {
+	words    []whisper.Word
+	duration float64
+	calls    int
+}
+
+func (*fakeWhisper) CheckAPIKey() error {
+	return nil
+}
+
+func (f *fakeWhisper) Transcribe(context.Context, whisper.TranscribeData) (*whisper.Transcript, error) {
+	f.calls++
+
+	texts := make([]string, 0, len(f.words))
+	for _, w := range f.words {
+		texts = append(texts, w.Word)
+	}
+
+	text := strings.Join(texts, " ")
+
+	return &whisper.Transcript{
+		Language: "russian", Duration: f.duration, Text: text, Words: f.words,
+		Segments: []whisper.Segment{{Start: 0, End: f.duration, Text: text}},
+	}, nil
+}
+
+// generateToneVideo writes a vertical clip where a tone sounds during every word and the rest is silence.
+func generateToneVideo(t *testing.T, path string, words []whisper.Word, duration float64) {
+	t.Helper()
+
+	format := func(v float64) string { return strconv.FormatFloat(v, 'f', 3, 64) }
+
+	spans := make([]string, 0, len(words))
+	for _, w := range words {
+		spans = append(spans, `between(t\,`+format(w.Start)+`\,`+format(w.End)+`)`)
+	}
+
+	d := format(duration)
+	audio := "aevalsrc=if(" + strings.Join(spans, "+") + `\,0.5*sin(2*PI*440*t)\,0):s=48000:d=` + d
+	video := "testsrc=duration=" + d + ":size=180x320:rate=30"
+
+	cmd := exec.CommandContext(t.Context(), "ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y",
+		"-f", "lavfi", "-i", audio, "-f", "lavfi", "-i", video, "-c:v", "mpeg4", "-c:a", "aac", "-shortest", path)
+
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, string(out))
+}
+
+func TestPrepareWithFFmpeg(t *testing.T) {
+	t.Parallel()
+	requireFFmpeg(t)
+
+	const duration = 6.0
+
+	words := []whisper.Word{
+		{Word: "проверка", Start: 0.5, End: 1.2}, {Word: "звука", Start: 1.4, End: 2.0},
+		{Word: "и", Start: 3.0, End: 3.2}, {Word: "картинки", Start: 3.4, End: 4.3},
+	}
+
+	dir := t.TempDir()
+	src := filepath.Join(dir, "src.mp4")
+	generateToneVideo(t, src, words, duration)
+
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	runner := ffmpeg.NewRunner(&config.FFmpeg{Timeout: 2 * time.Minute})
+	speech := &fakeWhisper{words: words, duration: duration}
+	transcriber := transcription.NewService(runner, speech, &config.Whisper{Language: "ru"},
+		&config.Transcription{SilenceNoiseDB: -30, SilenceMinDuration: 500 * time.Millisecond}, log)
+
+	out := filepath.Join(dir, "run")
+	result, err := NewPreparer(transcriber, runner, log).Prepare(t.Context(), &PrepareData{Source: src, Dir: out})
+	require.NoError(t, err)
+
+	assert.Equal(t, 1, speech.calls)
+	assert.Equal(t, 4, result.Words)
+	assert.True(t, result.Contrast, "a tone over silence")
+	assert.Equal(t, []string{
+		filepath.Join(out, TranscriptFile), filepath.Join(out, LevelsFile), filepath.Join(out, SourceFile),
+	}, result.Files)
+
+	for _, f := range result.Files {
+		info, err := os.Stat(f)
+		require.NoError(t, err)
+		assert.Equal(t, os.FileMode(FileMode), info.Mode().Perm(), f)
+	}
+
+	transcript, err := Load[Transcript](result.Files[0])
+	require.NoError(t, err)
+	require.Len(t, transcript.Words, len(words))
+	assert.Equal(t, Word{ID: "w3", Word: "картинки", Start: 3.4, End: 4.3, Segment: 0}, transcript.Words[3])
+	assert.Equal(t, "ru", transcript.Language)
+	require.NotNil(t, transcript.Loudness, "the loudness of the source is measured on the way")
+
+	levels, err := Load[Levels](result.Files[1])
+	require.NoError(t, err)
+	assert.InDelta(t, ffmpeg.LevelWindow, levels.Window, 1e-9)
+	assert.InDelta(t, duration/ffmpeg.LevelWindow, float64(len(levels.DB)), 2)
+	assert.True(t, levels.Contrast)
+	assert.Greater(t, levels.Threshold, levels.Floor)
+	assert.Less(t, levels.Threshold, levels.Loud)
+	assert.Greater(t, levels.DB[int(0.8/ffmpeg.LevelWindow)], levels.Threshold, "the tone of a word is speech")
+	assert.Less(t, levels.DB[int(2.5/ffmpeg.LevelWindow)], levels.Threshold, "a pause is not")
+
+	source, err := Load[Source](result.Files[2])
+	require.NoError(t, err)
+	assert.Equal(t, 180, source.Width)
+	assert.Equal(t, 320, source.Height)
+	assert.Equal(t, "30/1", source.FPS)
+	assert.InDelta(t, duration, source.Duration, 0.1)
+	assert.True(t, source.HasAudio)
+	assert.False(t, source.HDR)
+	require.NotNil(t, source.Luma)
+	assert.Positive(t, source.Luma.Mean)
+}
+
+// failingMedia fails the probe: Whisper must not be called then.
+type failingMedia struct {
+	mediaAnalyzer
+}
+
+var errProbe = errors.New("probe failed")
+
+func (failingMedia) Probe(context.Context, string) (ffmpeg.MediaInfo, error) {
+	return ffmpeg.MediaInfo{}, errProbe
+}
+
+type countingSpeech struct {
+	calls int
+}
+
+func (c *countingSpeech) Transcribe(context.Context, transcription.TranscribeData) (*transcription.Result, error) {
+	c.calls++
+
+	return &transcription.Result{}, nil
+}
+
+func TestPrepareFailsBeforeWhisper(t *testing.T) {
+	t.Parallel()
+
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	tests := []struct {
+		name        string
+		input       PrepareData
+		expectedErr error
+	}{
+		{name: "no source", input: PrepareData{Dir: t.TempDir()}, expectedErr: ErrEmptyArgument},
+		{name: "no dir", input: PrepareData{Source: "src.mp4"}, expectedErr: ErrEmptyArgument},
+		{name: "probe fails", input: PrepareData{Source: "src.mp4", Dir: t.TempDir()}, expectedErr: errProbe},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			speech := &countingSpeech{}
+
+			_, err := NewPreparer(speech, failingMedia{}, log).Prepare(t.Context(), &tt.input)
+
+			require.ErrorIs(t, err, tt.expectedErr)
+			assert.Zero(t, speech.calls)
+		})
+	}
+}

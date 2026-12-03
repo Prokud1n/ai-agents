@@ -1,0 +1,124 @@
+package reel
+
+// CutVersion is the version of cut.json this package reads.
+const CutVersion = 1
+
+// UntilEnd is Title.Until of a title shown to the end of the reel.
+const UntilEnd = "end"
+
+// Cut is cut.json: the decision of the editor agent about a reel. Words are referred to by their ids in
+// transcript.json; Go executes the decision and never changes its content.
+type Cut struct {
+	Version        int            `json:"version"`
+	Opening        Opening        `json:"opening"`
+	Segments       []CutSegment   `json:"segments"`
+	Subtitles      []Subtitle     `json:"subtitles"`
+	SubtitleReveal SubtitleReveal `json:"subtitle_reveal"`
+	Titles         []Title        `json:"titles"`
+	Notes          string         `json:"notes,omitempty"`
+}
+
+// OpeningVariant is how the reel starts.
+type OpeningVariant string
+
+const (
+	// TeaserOpeningVariant: a piece of the source (Opening.Teaser) first, then the main part with the hook.
+	TeaserOpeningVariant OpeningVariant = "teaser"
+	// HookOpeningVariant: the main part from its start, with the hook over it.
+	HookOpeningVariant OpeningVariant = "hook"
+)
+
+// Opening is the start of the reel.
+type Opening struct {
+	Variant OpeningVariant `json:"variant"`
+	// Teaser is required with TeaserOpeningVariant and not allowed with HookOpeningVariant.
+	Teaser *Span `json:"teaser,omitempty"`
+	// Hook is required with HookOpeningVariant, optional with TeaserOpeningVariant.
+	Hook *Hook `json:"hook,omitempty"`
+}
+
+// Span is the words from From to To (ids), both included.
+type Span struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// HookAnimation is how the hook appears.
+type HookAnimation string
+
+const (
+	SelectBoxHookAnimation  HookAnimation = "select_box"
+	TypewriterHookAnimation HookAnimation = "typewriter"
+	NoneHookAnimation       HookAnimation = "none"
+)
+
+// Hook is the title over the start of the main part (HookMinDuration..HookMaxDuration seconds).
+type Hook struct {
+	Lines      []string      `json:"lines"`
+	Animation  HookAnimation `json:"animation"`
+	SpeedLines bool          `json:"speed_lines"`
+	// Zoom is the scale of the picture while the hook is shown (MinZoom..MaxZoom).
+	Zoom float64 `json:"zoom"`
+}
+
+// CutSegment is a piece of the main part: the words From..To of the source, in the order of the reel.
+type CutSegment struct {
+	From string  `json:"from"`
+	To   string  `json:"to"`
+	Zoom float64 `json:"zoom"`
+}
+
+// Span is the words of the segment.
+func (s CutSegment) Span() Span {
+	return Span{From: s.From, To: s.To}
+}
+
+// Subtitle is a subtitle: Text shows the speech of the words From..To ("\n" breaks the line).
+type Subtitle struct {
+	Text string `json:"text"`
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// Span is the words of the subtitle.
+func (s Subtitle) Span() Span {
+	return Span{From: s.From, To: s.To}
+}
+
+// SubtitleReveal is how a subtitle line appears.
+type SubtitleReveal string
+
+const (
+	// WordsSubtitleReveal: the words of a line appear as they are said.
+	WordsSubtitleReveal SubtitleReveal = "words"
+	// PhraseSubtitleReveal: the line appears whole.
+	PhraseSubtitleReveal SubtitleReveal = "phrase"
+)
+
+// TitleKind is the kind of a title.
+type TitleKind string
+
+const (
+	SectionTitleKind TitleKind = "section"
+	ItemTitleKind    TitleKind = "item"
+	CTATitleKind     TitleKind = "cta"
+)
+
+// TitlePlace is where a title stands relative to the subtitle line.
+type TitlePlace string
+
+const (
+	// DefaultTitlePlace (empty) is AboveTitlePlace.
+	DefaultTitlePlace TitlePlace = ""
+	AboveTitlePlace   TitlePlace = "above"
+	BelowTitlePlace   TitlePlace = "below"
+)
+
+// Title is a title shown from the start of the word At to the end of the word Until (or UntilEnd).
+type Title struct {
+	Text  string     `json:"text"`
+	Kind  TitleKind  `json:"kind"`
+	At    string     `json:"at"`
+	Until string     `json:"until"`
+	Place TitlePlace `json:"place,omitempty"`
+}
