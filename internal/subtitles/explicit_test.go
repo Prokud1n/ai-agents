@@ -85,7 +85,7 @@ func TestExplicitPhraseFades(t *testing.T) {
 	t.Parallel()
 
 	style := DefaultStyle()
-	subs := []ExplicitSubtitle{{Text: "раз", Start: 1, End: 2}, {Text: "два", Start: 2, End: 3}}
+	subs := []ExplicitSubtitle{{Text: wordOne, Start: 1, End: 2}, {Text: wordTwo, Start: 2, End: 3}}
 
 	var every, gaps strings.Builder
 
