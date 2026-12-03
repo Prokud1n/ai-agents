@@ -59,7 +59,7 @@ make edit FILE=/путь/видео.mov [CAPTION=…] [OUT=./edits/x]  # Мон�
 | `cmd/transcribe` | `internal/transcribe.go` | ffmpeg + whisper + transcription; логи в stderr, JSON в stdout |
 | `cmd/roughcut` | `internal/roughcut.go` | ffmpeg + whisper + transcription + roughcut; логи в stderr, файлы в `-out` |
 | `cmd/subtitles` | `internal/subtitles.go` | ffmpeg + subtitles (ASS через libass, шрифты `assets/fonts`); логи в stderr; код выхода 2 — подмена шрифта |
-| `cmd/reel` (`make reel`) | `internal/reel.go: DeclareReel…Options` (по функции на команду) | `reel <команда>`: `transcribe` — ffmpeg + whisper + transcription + `reel.PrepareModule`; `validate` — без fx; `render`/`measure`/`retranscribe`/`frames` — заглушки W1.2/W1.3; логи в stderr, сводка в stdout |
+| `cmd/reel` (`make reel`) | `internal/reel.go: reelOptions` + `internal/reel_<команда>.go: DeclareReel<Команда>Options` | `reel <команда>`: `transcribe` (`reel_transcribe.go`) — ffmpeg + whisper + transcription + `reel.PrepareModule`; `validate` — без fx; `render`/`measure`/`retranscribe`/`frames` — заглушки W1.2/W1.3; логи в stderr, сводка в stdout; коды выхода: 1 — cut.json невалиден, 2 — командная строка, 3 — сбой |
 | `cmd/media-worker` (сервис `media-worker`) | `internal/mediaworker.go: DeclareMediaWorkerOptions` | redis + s3 + media + ffmpeg + whisper + transcription + roughcut + subtitles + editjob + mediaworker; **без** gateway, anthropic, postgres (проверяет `TestMediaWorkerHasNoAppSecrets`); `media-worker healthcheck` — свежесть heartbeat-файла |
 | `cmd/edit-local` (`make edit`) | `internal/editlocal.go: DeclareEditLocalOptions` | то же, что `agent-run`, + redis + s3 + media + editjob + editlocal (`editor.Executor` с моделью, «Техничка» — в лог); **без** gateway, tasks, teamchat и HTTP (`TestEditLocalHasNoTelegram`); логи в stderr, сводка в stdout |
 | `cmd/migrate` | вне fx (`internal/migrator`) | — |
@@ -655,11 +655,17 @@ Go нет**, механика (точка разреза по звуку, рен
 типы и Load/Save всех файлов прогона `edits/<slug>/` (`Transcript` = `transcription.Result` + `id` `w<индекс>` и
 `segment` слова; `Levels`, `Source`, `Cut`, `Timeline`, `Measure`, `Retranscribe`; запись атомарная, 0600; `LoadCut`
 строгий — `DisallowUnknownFields`), `Validate(cut, transcript) []error` (все ошибки сразу, `*FieldError` с путём
-поля; лимиты — константы `MinReelDuration`…; субтитр — в своём `part` (`teaser`/`main`, пусто = main): `from..to` —
-непрерывный отрезок слов этого part в порядке рилс, через стыки кусков тоже; порядок и непересечение — внутри part,
-субтитры тизера первыми) и `Preparer` (`reel transcribe`). Новая подкоманда — свой файл в
-`cmd/reel` с конструктором `command` (уже в таблице `commands()`), её fx-сборка — своя функция `DeclareReel…Options` в
-`internal/reel.go` из `reelOptions(...)` и только нужных модулей (свой `reel.…Module`), `main.go` не меняется.
+поля; лимиты — константы `MinReelDuration`…; хук обязателен, `hook.until` — слово основной части, конец хука
+`HookDuration` = clamp(конец until − начало основной части, 2,0, 3,5); субтитр — в своём `part` (`teaser`/`main`,
+пусто = main): `from..to` — непрерывный отрезок слов этого part в порядке рилс, через стыки кусков тоже; порядок и
+непересечение — внутри part, субтитры тизера первыми; заголовки — на словах основной части, в порядке рилс, по одному,
+после `hook.until` и не раньше 2,0 с основной части) и `Preparer` (`reel transcribe`: probe → уровни → Whisper →
+transcript.json сразу → luma; существующий transcript.json не перезаписывается без `-force` — id слов общие для всех
+кругов). В `timeline.json`/`measure.json`/`retranscribe.json` пустые списки — `[]` (`MarshalJSON` с указателем:
+`Save(path, &v)`). Пример `workflow/editor/cut.md` — `internal/reel/testdata/plank` (`TestValidateExample`). Новая
+подкоманда — свой файл в `cmd/reel` с конструктором `command` (уже в таблице `commands()`), её fx-сборка — свой файл
+`internal/reel_<команда>.go` с `DeclareReel<Команда>Options` из `reelOptions(...)` и только нужных модулей (свой
+`reel.…Module` в своём файле), `main.go` не меняется.
 `roughcut.LevelStats`/`SpeechThreshold`/`HasLevelContrast` экспортированы для `levels.json` (поведение склейки то же).
 
 ### База знаний

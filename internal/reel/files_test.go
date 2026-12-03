@@ -17,11 +17,14 @@ func TestSaveLoad(t *testing.T) {
 	near := 12.31
 
 	timeline := &Timeline{
-		Duration: 54.3,
-		FPS:      fps30,
-		Parts:    []TimelinePart{{Kind: MainPartKind, From: w0, To: w4, SrcStart: 1, SrcEnd: 3, ReelEnd: 2, Zoom: 1}},
-		Joints:   []TimelineJoint{{ReelTime: 2, Kind: CutJointKind}},
-		Hook:     &TimelineHook{ReelEnd: 2.5, Lines: []string{"ХУК"}},
+		Duration:  54.3,
+		FPS:       fps30,
+		Parts:     []TimelinePart{{Kind: MainPartKind, From: w0, To: w4, SrcStart: 1, SrcEnd: 3, ReelEnd: 2, Zoom: 1}},
+		Joints:    []TimelineJoint{{ReelTime: 2, Kind: CutJointKind}},
+		Words:     []TimelineWord{},
+		Subtitles: []TimelineSubtitle{},
+		Titles:    []TimelineTitle{},
+		Hook:      &TimelineHook{ReelEnd: 2.5, Lines: []string{"ХУК"}},
 	}
 
 	require.NoError(t, Save(path, timeline))
@@ -145,4 +148,43 @@ func TestFindSource(t *testing.T) {
 	got, err := FindSource(dir)
 	require.NoError(t, err)
 	assert.Equal(t, src, got)
+}
+
+func TestSaveEmptyLists(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		input    any
+		expected []string
+	}{
+		{
+			name:     "timeline",
+			input:    &Timeline{},
+			expected: []string{`"parts": []`, `"joints": []`, `"words": []`, `"subtitles": []`, `"titles": []`},
+		},
+		{
+			name:     "measure",
+			input:    &Measure{},
+			expected: []string{`"pauses": []`, `"joints": []`, `"subtitles": []`, `"titles": []`},
+		},
+		{name: "retranscribe", input: &Retranscribe{}, expected: []string{`"diffs": []`}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			path := filepath.Join(t.TempDir(), "file.json")
+			require.NoError(t, Save(path, tt.input))
+
+			content, err := os.ReadFile(filepath.Clean(path))
+			require.NoError(t, err)
+			assert.NotContains(t, string(content), "null")
+
+			for _, s := range tt.expected {
+				assert.Contains(t, string(content), s)
+			}
+		})
+	}
 }

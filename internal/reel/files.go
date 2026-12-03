@@ -76,6 +76,12 @@ func writeAtomic(path string, data []byte) error {
 		return fmt.Errorf("failed to write %s: %w", filepath.Base(path), err)
 	}
 
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+
+		return fmt.Errorf("failed to write %s: %w", filepath.Base(path), err)
+	}
+
 	if err := f.Close(); err != nil {
 		return fmt.Errorf("failed to write %s: %w", filepath.Base(path), err)
 	}

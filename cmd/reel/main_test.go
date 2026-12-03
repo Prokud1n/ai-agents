@@ -50,7 +50,7 @@ func TestRunDispatch(t *testing.T) {
 		stderr       []string
 	}{
 		{name: "no command", expectedCode: exitUsage, stderr: append([]string{usageHead}, commandNames...)},
-		{name: "help", args: []string{helpCommand}, expectedCode: exitOK, stdout: commandNames},
+		{name: "help", args: []string{helpCommand}, expectedCode: exitOK, stdout: append([]string{"exit codes: 0 ok, 1"}, commandNames...)},
 		{name: flagHelp, args: []string{flagHelp}, expectedCode: exitOK, stdout: []string{usageHead}},
 		{
 			name: "unknown command", args: []string{"publish"}, expectedCode: exitUsage,
@@ -61,8 +61,12 @@ func TestRunDispatch(t *testing.T) {
 			stderr: []string{"usage: reel validate -cut CUT [-dir DIR]", flagCut},
 		},
 		{
-			name: "bad flags", args: []string{transcribeName, flagIn, "a.mp4"}, expectedCode: exitFailure,
-			stderr: []string{"usage: reel transcribe", "reel transcribe: failed to parse flags: missing required flag: -out"},
+			name: "missing flag", args: []string{transcribeName, flagIn, "a.mp4"}, expectedCode: exitUsage,
+			stderr: []string{"usage: reel transcribe", "reel transcribe: failed to parse flags: invalid command line: missing required flag: -out"},
+		},
+		{
+			name: "unknown flag", args: []string{validateName, "-x"}, expectedCode: exitUsage,
+			stderr: []string{"flag provided but not defined: -x"},
 		},
 		{
 			name: "render is a stub", args: []string{renderName, flagCut, "cut.json"}, expectedCode: exitFailure,
@@ -130,6 +134,11 @@ func TestParseTranscribeFlags(t *testing.T) {
 			name:     "language",
 			input:    []string{flagIn, testSource, flagOut, testOut, "-lang", "en"},
 			expected: transcribeOptions{in: testSource, out: testOut, lang: "en"},
+		},
+		{
+			name:     "force",
+			input:    []string{flagIn, testSource, flagOut, testOut, "-force"},
+			expected: transcribeOptions{in: testSource, out: testOut, force: true},
 		},
 		{name: "no input", input: []string{flagOut, testOut}, expectedErr: errMissingFlag},
 		{name: "no output", input: []string{flagIn, testSource}, expectedErr: errMissingFlag},
@@ -219,7 +228,7 @@ func writeRun(t *testing.T, cut string) (cutPath string) {
 func TestRunValidate(t *testing.T) {
 	t.Parallel()
 
-	const opening = `"version": 1, "opening": {"variant": "hook", "hook": {"lines": ["ХУК"], "animation": "select_box", "zoom": 1}},`
+	const opening = `"version": 1, "opening": {"variant": "hook", "hook": {"lines": ["ХУК"], "until": "w2", "animation": "select_box", "zoom": 1}},`
 
 	tests := []struct {
 		name         string
@@ -239,13 +248,13 @@ func TestRunValidate(t *testing.T) {
 			name: "invalid: every error on its own line",
 			cut: `{` + opening + `"segments": [{"from": "w0", "to": "w999", "zoom": 1}, {"from": "w20", "to": "w29", "zoom": 2}],
 				"subtitles": [], "subtitle_reveal": "words", "titles": []}`,
-			expectedCode: exitFailure,
+			expectedCode: exitInvalid,
 			stdout:       []string{"segments[0].to: w999 not in transcript\nsegments[1].zoom: 2 is out of 1.0–1.6\n"},
 		},
 		{
 			name:         "unknown field",
 			cut:          `{` + opening + `"segments": [], "subtitle": []}`,
-			expectedCode: exitFailure,
+			expectedCode: exitInvalid,
 			stdout:       []string{`unknown field "subtitle"`},
 		},
 	}

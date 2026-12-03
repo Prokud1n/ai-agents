@@ -33,7 +33,7 @@ type Opening struct {
 	Variant OpeningVariant `json:"variant"`
 	// Teaser is required with TeaserOpeningVariant and not allowed with HookOpeningVariant.
 	Teaser *Span `json:"teaser,omitempty"`
-	// Hook is required with HookOpeningVariant, optional with TeaserOpeningVariant.
+	// Hook is required with both variants.
 	Hook *Hook `json:"hook,omitempty"`
 }
 
@@ -52,9 +52,11 @@ const (
 	NoneHookAnimation       HookAnimation = "none"
 )
 
-// Hook is the title over the start of the main part (HookMinDuration..HookMaxDuration seconds).
+// Hook is the title over the start of the main part: to the end of the word Until (of the main part, where the phrase
+// of the hook ends), HookDuration of it from the start of the main part.
 type Hook struct {
 	Lines      []string      `json:"lines"`
+	Until      string        `json:"until"`
 	Animation  HookAnimation `json:"animation"`
 	SpeedLines bool          `json:"speed_lines"`
 	// Zoom is the scale of the picture while the hook is shown (MinZoom..MaxZoom).
@@ -98,6 +100,8 @@ const (
 type SubtitleReveal string
 
 const (
+	// DefaultSubtitleReveal (empty) is WordsSubtitleReveal.
+	DefaultSubtitleReveal SubtitleReveal = ""
 	// WordsSubtitleReveal: the words of a line appear as they are said.
 	WordsSubtitleReveal SubtitleReveal = "words"
 	// PhraseSubtitleReveal: the line appears whole.

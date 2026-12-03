@@ -14,13 +14,14 @@ import (
 
 const (
 	transcribeName  = "transcribe"
-	transcribeUsage = "reel transcribe -in SRC -out DIR [-lang ru]"
+	transcribeUsage = "reel transcribe -in SRC -out DIR [-lang ru] [-force]"
 )
 
 type transcribeOptions struct {
-	in   string
-	out  string
-	lang string
+	in    string
+	out   string
+	lang  string
+	force bool
 }
 
 // transcribeCommand makes the source directory of a run: transcript.json, levels.json, source.json. It needs ffmpeg
@@ -48,7 +49,7 @@ func runTranscribe(ctx context.Context, args []string, out *streams) error {
 		return fmt.Errorf("failed to build application: %w", err)
 	}
 
-	result, err := preparer.Prepare(ctx, &reel.PrepareData{Source: opts.in, Dir: opts.out, Language: opts.lang})
+	result, err := preparer.Prepare(ctx, &reel.PrepareData{Source: opts.in, Dir: opts.out, Language: opts.lang, Force: opts.force})
 	if err != nil {
 		return err
 	}
@@ -63,6 +64,8 @@ func parseTranscribeFlags(args []string, output io.Writer) (transcribeOptions, e
 	fs.StringVar(&opts.in, "in", "", "source video (required)")
 	fs.StringVar(&opts.out, "out", "", "source directory of the run, edits/<slug> (required)")
 	fs.StringVar(&opts.lang, "lang", "", "speech language, ISO 639-1 (default WHISPER_LANGUAGE, ru)")
+	fs.BoolVar(&opts.force, "force", false,
+		"replace an existing transcript.json (its word ids change: the cut.json of the rounds no longer fit)")
 
 	if err := parseFlags(fs, args); err != nil {
 		return transcribeOptions{}, err

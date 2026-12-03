@@ -8,6 +8,8 @@ type PrepareData struct {
 	Dir string
 	// Language is an ISO 639-1 code; empty means WHISPER_LANGUAGE.
 	Language string
+	// Force replaces an existing transcript.json (its word ids change).
+	Force bool
 }
 
 // PrepareResult is what Preparer.Prepare made.

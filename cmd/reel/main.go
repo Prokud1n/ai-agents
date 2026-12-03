@@ -19,12 +19,17 @@ import (
 	"syscall"
 )
 
-// Exit codes: exitFailure — the command failed (or the cut is invalid), exitUsage — no or unknown command.
+// Exit codes: exitInvalid — cut.json is invalid (reel validate), exitUsage — no or unknown command or bad flags,
+// exitFailure — the command failed (missing files, ffmpeg, Whisper …).
 const (
 	exitOK      = 0
-	exitFailure = 1
+	exitInvalid = 1
 	exitUsage   = 2
+	exitFailure = 3
 )
+
+// errUsage marks the errors of the command line (exitUsage).
+var errUsage = errors.New("invalid command line")
 
 // helpCommand prints the usage.
 const helpCommand = "help"
@@ -93,12 +98,18 @@ func run(ctx context.Context, args []string, out *streams) int {
 
 	err := all[i].run(ctx, args[1:], out)
 
-	switch {
-	case err == nil, errors.Is(err, flag.ErrHelp):
+	if err == nil || errors.Is(err, flag.ErrHelp) {
 		return exitOK
-	default:
-		fmt.Fprintf(out.stderr, "reel %s: %v\n", name, err)
+	}
 
+	fmt.Fprintf(out.stderr, "reel %s: %v\n", name, err)
+
+	switch {
+	case errors.Is(err, errInvalidCut):
+		return exitInvalid
+	case errors.Is(err, errUsage):
+		return exitUsage
+	default:
 		return exitFailure
 	}
 }
@@ -113,6 +124,7 @@ func printUsage(w io.Writer) {
 	}
 
 	b.WriteString("\nreel <command> -h shows the flags of a command.\n")
+	b.WriteString("exit codes: 0 ok, 1 cut.json is invalid, 2 bad command line, 3 the command failed\n")
 
 	_, _ = io.WriteString(w, b.String())
 }
@@ -132,13 +144,13 @@ func newFlagSet(name, usage string, output io.Writer) *flag.FlagSet {
 // parseFlags parses args into fs; extra positional arguments are an error.
 func parseFlags(fs *flag.FlagSet, args []string) error {
 	if err := fs.Parse(args); err != nil {
-		return fmt.Errorf("failed to parse flags: %w", err)
+		return fmt.Errorf("failed to parse flags: %w: %w", errUsage, err)
 	}
 
 	if fs.NArg() > 0 {
 		fs.Usage()
 
-		return fmt.Errorf("failed to parse flags: %w: %s", errExtraArgs, strings.Join(fs.Args(), " "))
+		return fmt.Errorf("failed to parse flags: %w: %w: %s", errUsage, errExtraArgs, strings.Join(fs.Args(), " "))
 	}
 
 	return nil
@@ -154,7 +166,7 @@ func requireFlag(fs *flag.FlagSet, name, value string) error {
 
 	fs.Usage()
 
-	return fmt.Errorf("failed to parse flags: %w: -%s", errMissingFlag, name)
+	return fmt.Errorf("failed to parse flags: %w: %w: -%s", errUsage, errMissingFlag, name)
 }
 
 var errMissingFlag = errors.New("missing required flag")

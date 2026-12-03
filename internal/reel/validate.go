@@ -25,15 +25,24 @@ const (
 	// MaxTextLines and MaxTextLineRunes bound a subtitle and a title ("\n" breaks the line).
 	MaxTextLines     = 2
 	MaxTextLineRunes = 32
-	// HookMinDuration and HookMaxDuration: the hook is shown from the start of the main part to the end of the word its
-	// phrase ends on, within these; a title must not start before the longest hook ends.
+	// HookMinDuration and HookMaxDuration: the hook is shown from the start of the main part to the end of its word
+	// opening.hook.until, within these (HookDuration); a title starts after that word and not before HookMinDuration.
 	HookMinDuration = 2.0
 	HookMaxDuration = 3.5
 	// ForbiddenChars are not allowed in any text of the reel (ASS markup).
 	ForbiddenChars = `{}\<>`
 	// LineBreak separates the lines of a text.
 	LineBreak = "\n"
+
+	// timeEpsilon absorbs the float noise of the sums of word times, seconds.
+	timeEpsilon = 1e-9
 )
+
+// HookDuration is how long the hook is shown when its phrase (opening.hook.until) ends spoken seconds after the start of
+// the main part: spoken within HookMinDuration..HookMaxDuration. reel render shows it so.
+func HookDuration(spoken float64) float64 {
+	return min(max(spoken, HookMinDuration), HookMaxDuration)
+}
 
 // FieldError is an error of a field of cut.json; Field is its path ("segments[3].to").
 type FieldError struct {
@@ -46,11 +55,12 @@ func (e *FieldError) Error() string {
 }
 
 // Validate checks cut.json against transcript.json and returns all the errors found (*FieldError), nil if the cut is
-// valid: the version, the ids, from ≤ to, the segments not overlapping, the length of the reel by words, the texts
-// (lines, lengths, upper case, forbidden and invisible characters), the enums and the zooms, the subtitles (from and to
-// in the words of their part, a continuous piece of them in the reel order — across joints too —, the teaser ones
-// first, in the reel order and not overlapping within the part), the titles (kept words, not overlapping each other nor the
-// hook).
+// valid: the version, the ids, from ≤ to, the segments not overlapping, the length of the reel by words, the hook
+// (required; until — a word of the main part), the texts (lines, lengths, upper case, forbidden and invisible
+// characters), the enums and the zooms, the subtitles (from and to in the words of their part, a continuous piece of
+// them in the reel order — across joints too —, the teaser ones first, in the reel order and not overlapping within the
+// part), the titles (on the words of the main part, in the reel order, one at a time, after the phrase of the hook and
+// not before HookMinDuration into the main part).
 func Validate(cut *Cut, t *Transcript) []error {
 	v := validator{cut: cut, t: t}
 
@@ -100,12 +110,27 @@ type wordRange struct {
 	from, to int
 }
 
-// reelWord is a word in the reel by the words: the times are seconds of the reel, each part from the start of its
-// first word to the end of its last one.
+// reelWord is a word of a part of the reel by the words: the times are seconds of the reel, each piece from the start
+// of its first word to the end of its last one.
 type reelWord struct {
 	index      int
-	main       bool
 	start, end float64
+}
+
+// partWords are the words of a part of the reel (the teaser or the main part) in the reel order, with the positions of
+// the words in it (a word is at most once in a part: the segments do not overlap).
+type partWords struct {
+	words     []reelWord
+	positions map[int]int
+}
+
+func (p *partWords) add(index int, start, end float64) {
+	// The first place of a word: a word is twice only in overlapping segments, an error already.
+	if _, seen := p.positions[index]; !seen {
+		p.positions[index] = len(p.words)
+	}
+
+	p.words = append(p.words, reelWord{index: index, start: start, end: end})
 }
 
 type validator struct {
@@ -113,21 +138,23 @@ type validator struct {
 	t    *Transcript
 	errs []error
 
-	teaser   *wordRange
-	segments []wordRange
-	// partsOK: the teaser and all the segments resolved; the reel is built only then.
-	partsOK bool
-	reel    []reelWord
-	kept    map[int]bool
-	// mainPositions and teaserPositions are the positions of the words in the main part and in the teaser (a word is at
-	// most once in each: the segments do not overlap).
-	mainPositions, teaserPositions map[int]int
+	teaserRange *wordRange
+	segments    []wordRange
+	// partsOK: the teaser and all the segments resolved; the parts are laid out only then.
+	partsOK      bool
+	teaser, main partWords
 	// mainStart is the time the main part starts at (the end of the teaser).
 	mainStart float64
+	// hookUntil is the position of opening.hook.until in the main part, -1 if unknown.
+	hookUntil int
 	// cursor is the position in its part after the last placed subtitle of the part.
 	cursor map[SubtitlePart]int
 	// mainSubtitles: a subtitle of the main part was seen (the teaser ones must come before).
 	mainSubtitles bool
+	// titleAt and titleUntil are the positions of the previous placed title and the latest end among the placed ones
+	// (titleUntilOf: its index); titlePlaced — a title was placed.
+	titleAt, titleUntil, titleUntilOf int
+	titlePlaced                       bool
 }
 
 func (v *validator) failf(field, format string, args ...any) {
@@ -154,7 +181,7 @@ func (v *validator) checkOpening() {
 		}
 
 		if r, ok := v.resolve("opening.teaser", *o.Teaser); ok {
-			v.teaser = &r
+			v.teaserRange = &r
 		} else {
 			v.partsOK = false
 		}
@@ -162,18 +189,18 @@ func (v *validator) checkOpening() {
 		if o.Teaser != nil {
 			v.failf("opening.teaser", "not allowed with variant %q", HookOpeningVariant)
 		}
-
-		if o.Hook == nil {
-			v.failf("opening.hook", "required with variant %q", HookOpeningVariant)
-		}
 	default:
 		v.failf("opening.variant", "%q is not one of %q, %q", o.Variant, TeaserOpeningVariant, HookOpeningVariant)
 		v.partsOK = false
 	}
 
-	if o.Hook != nil {
-		v.checkHook(o.Hook)
+	if o.Hook == nil {
+		v.failf("opening.hook", "required")
+
+		return
 	}
+
+	v.checkHook(o.Hook)
 }
 
 func (v *validator) checkHook(h *Hook) {
@@ -236,57 +263,70 @@ func (v *validator) checkSegments() {
 	}
 }
 
-// buildReel lays out the words of the reel by the words and checks its length.
+// buildReel lays out the words of the teaser and of the main part by the words and checks the length of the reel and
+// the end of the hook.
 func (v *validator) buildReel() {
+	v.hookUntil = -1
+	v.cursor = make(map[SubtitlePart]int)
+	v.teaser.positions, v.main.positions = make(map[int]int), make(map[int]int)
+
 	if !v.partsOK {
 		return
 	}
 
-	v.kept, v.mainPositions, v.teaserPositions = make(map[int]bool), make(map[int]int), make(map[int]int)
-	v.cursor = make(map[SubtitlePart]int)
 	offset := 0.0
 
-	mainCount := 0
-
-	add := func(r wordRange, main bool) {
-		positions, count := v.teaserPositions, new(int)
-		if main {
-			positions, count = v.mainPositions, &mainCount
-		}
-
+	add := func(part *partWords, r wordRange) {
 		base := v.t.Words[r.from].Start
 		for i := r.from; i <= r.to; i++ {
 			w := v.t.Words[i]
-			v.reel = append(v.reel, reelWord{index: i, main: main, start: offset + w.Start - base, end: offset + w.End - base})
-			v.kept[i] = true
-			// The first place of a word: a word is twice only in overlapping segments, an error already.
-			if _, seen := positions[i]; !seen {
-				positions[i] = *count
-			}
-
-			*count++
+			part.add(i, offset+w.Start-base, offset+w.End-base)
 		}
 
 		offset += v.t.SpanDuration(r.from, r.to)
 	}
 
-	if v.teaser != nil {
-		add(*v.teaser, false)
+	if v.teaserRange != nil {
+		add(&v.teaser, *v.teaserRange)
 		v.mainStart = offset
 	}
 
 	for _, r := range v.segments {
-		add(r, true)
+		add(&v.main, r)
 	}
 
 	if offset < MinReelDuration || offset > MaxReelDuration {
 		v.failf("segments", "the reel is %.1f s by its words, want %.0f–%.0f s", offset, MinReelDuration, MaxReelDuration)
 	}
+
+	v.checkHookUntil()
+}
+
+// checkHookUntil checks opening.hook.until: a word of the main part.
+func (v *validator) checkHookUntil() {
+	h := v.cut.Opening.Hook
+	if h == nil {
+		return
+	}
+
+	until, ok := v.word("opening.hook.until", h.Until)
+	if !ok {
+		return
+	}
+
+	p, ok := v.main.positions[until]
+	if !ok {
+		v.failf("opening.hook.until", "%s is not in the main part", h.Until)
+
+		return
+	}
+
+	v.hookUntil = p
 }
 
 func (v *validator) checkSubtitles() {
 	switch v.cut.SubtitleReveal {
-	case WordsSubtitleReveal, PhraseSubtitleReveal:
+	case DefaultSubtitleReveal, WordsSubtitleReveal, PhraseSubtitleReveal:
 	default:
 		v.failf("subtitle_reveal", "%q is not one of %q, %q", v.cut.SubtitleReveal, WordsSubtitleReveal, PhraseSubtitleReveal)
 	}
@@ -336,18 +376,19 @@ func (v *validator) checkSubtitle(i int) {
 }
 
 // placeSubtitle finds the words from and to of a subtitle in the words of its part, after the previous subtitle of it.
+// The cursor only moves forward, so a subtitle overlapping any earlier one is found.
 func (v *validator) placeSubtitle(field string, part SubtitlePart, from, to int) {
-	positions := v.mainPositions
+	words := &v.main
 	if part == TeaserSubtitlePart {
-		positions = v.teaserPositions
+		words = &v.teaser
 	}
 
-	pf, okFrom := positions[from]
+	pf, okFrom := words.positions[from]
 	if !okFrom {
 		v.failf(field+".from", "%s is not in the %s part", WordID(from), part)
 	}
 
-	pt, okTo := positions[to]
+	pt, okTo := words.positions[to]
 	if !okTo {
 		v.failf(field+".to", "%s is not in the %s part", WordID(to), part)
 	}
@@ -372,31 +413,14 @@ func (v *validator) placeSubtitle(field string, part SubtitlePart, from, to int)
 	v.cursor[part] = pt + 1
 }
 
-// titleSpan is the reel positions a title is shown over, both included.
-type titleSpan struct {
-	i, at, until int
-}
-
 func (v *validator) checkTitles() {
-	spans := make([]titleSpan, 0, len(v.cut.Titles))
-
 	for i := range v.cut.Titles {
-		if s, ok := v.checkTitle(i); ok {
-			spans = append(spans, s)
-		}
-	}
-
-	slices.SortFunc(spans, func(a, b titleSpan) int { return cmp.Compare(a.at, b.at) })
-
-	for k := 1; k < len(spans); k++ {
-		if spans[k].at <= spans[k-1].until {
-			v.failf(indexField("titles", spans[k].i), "overlaps titles[%d]: one title at a time", spans[k-1].i)
-		}
+		v.checkTitle(i)
 	}
 }
 
-// checkTitle checks a title and places it in the reel; ok false if it cannot be placed.
-func (v *validator) checkTitle(i int) (titleSpan, bool) {
+// checkTitle checks a title and places it in the main part.
+func (v *validator) checkTitle(i int) {
 	title := &v.cut.Titles[i]
 	field := indexField("titles", i)
 
@@ -422,77 +446,80 @@ func (v *validator) checkTitle(i int) (titleSpan, bool) {
 	}
 
 	if !okAt || !okUntil || !v.partsOK {
-		return titleSpan{}, false
+		return
 	}
 
-	return v.placeTitle(field, i, at, until)
+	v.placeTitle(field, i, at, until)
 }
 
-// placeTitle finds the positions of the words at and until (len(Words): the end) of a title in the reel.
-func (v *validator) placeTitle(field string, i, at, until int) (titleSpan, bool) {
-	pa, ok := v.position(at)
-	if !ok {
-		v.failf(field+".at", "%s is not in the kept segments or the teaser", WordID(at))
-
-		return titleSpan{}, false
+// placeTitle finds the words at and until (len(Words): the end) of a title in the main part and checks it against the
+// hook and the previous titles.
+func (v *validator) placeTitle(field string, i, at, until int) {
+	pa, okAt := v.main.positions[at]
+	if !okAt {
+		v.failf(field+".at", "%s is not in the main part", WordID(at))
 	}
 
-	pu := len(v.reel) - 1
+	pu, okUntil := len(v.main.words)-1, true
 	if until < len(v.t.Words) {
-		if !v.kept[until] {
-			v.failf(field+".until", "%s is not in the kept segments or the teaser", WordID(until))
-
-			return titleSpan{}, false
-		}
-
-		if pu, ok = v.positionFrom(until, pa); !ok {
-			v.failf(field+".until", "%s is before the word at %s in the reel", WordID(until), WordID(at))
-
-			return titleSpan{}, false
+		if pu, okUntil = v.main.positions[until]; !okUntil {
+			v.failf(field+".until", "%s is not in the main part", WordID(until))
 		}
 	}
 
-	if v.cut.Opening.Hook != nil {
-		hookEnd := v.mainStart + HookMaxDuration
-		if v.reel[pa].start < hookEnd && v.reel[pu].end > v.mainStart {
-			v.failf(field+".at", "shown during the hook (the first %.1f s of the main part, %.1f–%.1f s of the reel)",
-				HookMaxDuration, v.mainStart, hookEnd)
-		}
+	if !okAt || !okUntil {
+		return
 	}
 
-	return titleSpan{i: i, at: pa, until: pu}, true
+	if pu < pa {
+		v.failf(field+".until", "%s is before the word at %s in the reel", WordID(until), WordID(at))
+
+		return
+	}
+
+	v.checkTitleHook(field, at, pa)
+	v.checkTitleOrder(field, i, pa, pu)
 }
 
-// position is the reel position of a word: in the main part if it is there, else in the teaser.
-func (v *validator) position(index int) (int, bool) {
-	teaser, found := 0, false
+// checkTitleHook: a title starts after the phrase of the hook (opening.hook.until) and at least HookMinDuration into the
+// main part, so it is never shown with the hook.
+func (v *validator) checkTitleHook(field string, at, pa int) {
+	if v.hookUntil >= 0 && pa <= v.hookUntil {
+		v.failf(field+".at", "%s is not after the phrase of the hook (opening.hook.until %s)",
+			WordID(at), v.cut.Opening.Hook.Until)
 
-	for p, w := range v.reel {
-		if w.index != index {
-			continue
-		}
-
-		if w.main {
-			return p, true
-		}
-
-		if !found {
-			teaser, found = p, true
-		}
+		return
 	}
 
-	return teaser, found
+	if into := v.main.words[pa].start - v.mainStart; into < HookMinDuration-timeEpsilon {
+		v.failf(field+".at", "%s starts %.1f s into the main part, during the hook (at least %.1f s)",
+			WordID(at), into, HookMinDuration)
+	}
 }
 
-// positionFrom is the first reel position of a word at or after from.
-func (v *validator) positionFrom(index, from int) (int, bool) {
-	for p := from; p < len(v.reel); p++ {
-		if v.reel[p].index == index {
-			return p, true
+// checkTitleOrder: the titles go in the reel order and one at a time (against the latest end among the previous ones).
+func (v *validator) checkTitleOrder(field string, i, pa, pu int) {
+	defer func() {
+		if !v.titlePlaced || pu > v.titleUntil {
+			v.titleUntil, v.titleUntilOf = pu, i
 		}
+
+		v.titleAt, v.titlePlaced = pa, true
+	}()
+
+	if !v.titlePlaced {
+		return
 	}
 
-	return 0, false
+	if pa < v.titleAt {
+		v.failf(field+".at", "before the previous title in the reel: titles go in the reel order")
+
+		return
+	}
+
+	if pa <= v.titleUntil {
+		v.failf(field, "overlaps titles[%d]: one title at a time", v.titleUntilOf)
+	}
 }
 
 // resolve finds the words of a span; ok false (with the errors) if an id is unknown or from is after to.

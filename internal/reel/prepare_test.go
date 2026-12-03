@@ -149,7 +149,22 @@ func TestPrepareWithFFmpeg(t *testing.T) {
 	assert.Greater(t, levels.DB[int(0.8/ffmpeg.LevelWindow)], levels.Threshold, "the tone of a word is speech")
 	assert.Less(t, levels.DB[int(2.5/ffmpeg.LevelWindow)], levels.Threshold, "a pause is not")
 
-	source, err := Load[Source](result.Files[2])
+	_, err = NewPreparer(transcriber, runner, log).Prepare(t.Context(), &PrepareData{Source: src, Dir: out})
+	require.ErrorIs(t, err, ErrTranscriptExists, "the ids of the words are kept for all the rounds")
+	assert.Equal(t, 1, speech.calls, "Whisper is not paid for again")
+
+	_, err = NewPreparer(transcriber, runner, log).Prepare(t.Context(), &PrepareData{Source: src, Dir: out, Force: true})
+	require.NoError(t, err)
+	assert.Equal(t, 2, speech.calls)
+
+	assertSource(t, result.Files[2], duration)
+}
+
+// assertSource checks source.json of the synthetic clip.
+func assertSource(t *testing.T, path string, duration float64) {
+	t.Helper()
+
+	source, err := Load[Source](path)
 	require.NoError(t, err)
 	assert.Equal(t, 180, source.Width)
 	assert.Equal(t, 320, source.Height)
@@ -161,15 +176,28 @@ func TestPrepareWithFFmpeg(t *testing.T) {
 	assert.Positive(t, source.Luma.Mean)
 }
 
-// failingMedia fails the probe: Whisper must not be called then.
+// failingMedia fails the probe (or, with levelsFail, the sound levels): Whisper must not be called then.
 type failingMedia struct {
 	mediaAnalyzer
+
+	levelsFail bool
 }
 
-var errProbe = errors.New("probe failed")
+var (
+	errProbe  = errors.New("probe failed")
+	errLevels = errors.New("levels failed")
+)
 
-func (failingMedia) Probe(context.Context, string) (ffmpeg.MediaInfo, error) {
+func (m failingMedia) Probe(context.Context, string) (ffmpeg.MediaInfo, error) {
+	if m.levelsFail {
+		return ffmpeg.MediaInfo{Duration: 1, HasAudio: true}, nil
+	}
+
 	return ffmpeg.MediaInfo{}, errProbe
+}
+
+func (failingMedia) AudioLevels(context.Context, string) (*ffmpeg.Levels, error) {
+	return nil, errLevels
 }
 
 type countingSpeech struct {
@@ -187,14 +215,23 @@ func TestPrepareFailsBeforeWhisper(t *testing.T) {
 
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 
+	prepared := t.TempDir()
+	require.NoError(t, Save(filepath.Join(prepared, TranscriptFile), &Transcript{}))
+
 	tests := []struct {
 		name        string
 		input       PrepareData
+		media       failingMedia
 		expectedErr error
 	}{
 		{name: "no source", input: PrepareData{Dir: t.TempDir()}, expectedErr: ErrEmptyArgument},
 		{name: "no dir", input: PrepareData{Source: testSource}, expectedErr: ErrEmptyArgument},
 		{name: "probe fails", input: PrepareData{Source: testSource, Dir: t.TempDir()}, expectedErr: errProbe},
+		{
+			name: "sound levels fail", input: PrepareData{Source: testSource, Dir: t.TempDir()},
+			media: failingMedia{levelsFail: true}, expectedErr: errLevels,
+		},
+		{name: "transcript exists", input: PrepareData{Source: testSource, Dir: prepared}, expectedErr: ErrTranscriptExists},
 	}
 
 	for _, tt := range tests {
@@ -203,7 +240,7 @@ func TestPrepareFailsBeforeWhisper(t *testing.T) {
 
 			speech := &countingSpeech{}
 
-			_, err := NewPreparer(speech, failingMedia{}, log).Prepare(t.Context(), &tt.input)
+			_, err := NewPreparer(speech, tt.media, log).Prepare(t.Context(), &tt.input)
 
 			require.ErrorIs(t, err, tt.expectedErr)
 			assert.Zero(t, speech.calls)

@@ -831,6 +831,10 @@ make reel ARGS="transcribe -in edits/clip/src.mov -out edits/clip"     # transcr
 make reel ARGS="validate -cut edits/clip/v1/cut.json"                  # проверка решения агента; ошибки — код 1
 ```
 
+`transcribe` не перезаписывает готовый `transcript.json` (id слов общие для всех кругов): заново — с `-force`.
+Коды выхода: 0 — успех, 1 — `cut.json` невалиден, 2 — ошибка командной строки, 3 — сбой команды (нет файлов,
+ffmpeg, Whisper).
+
 `render`, `measure`, `retranscribe` и `frames` пока отвечают «not implemented yet» (задачи W1.2/W1.3).
 
 ## Разработка

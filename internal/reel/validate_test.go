@@ -17,7 +17,7 @@ const (
 	fps30      = "30/1"
 
 	w0, w2, w3, w4, w9      = "w0", "w2", "w3", "w4", "w9"
-	w31, w32                = "w31", "w32"
+	w5, w12, w31, w32       = "w5", "w12", "w31", "w32"
 	w20, w25, w29, w30, w33 = "w20", "w25", "w29", "w30", "w33"
 
 	testWords     = 40
@@ -41,7 +41,9 @@ func validCut() *Cut {
 		Version: CutVersion,
 		Opening: Opening{
 			Variant: HookOpeningVariant,
-			Hook:    &Hook{Lines: []string{"ПРОВЕРКА ХУКА", "ВТОРАЯ СТРОКА"}, Animation: SelectBoxHookAnimation, Zoom: 1.0},
+			Hook: &Hook{
+				Lines: []string{"ПРОВЕРКА ХУКА", "ВТОРАЯ СТРОКА"}, Until: w2, Animation: SelectBoxHookAnimation, Zoom: 1.0,
+			},
 		},
 		Segments: []CutSegment{{From: w0, To: w9, Zoom: 1.0}, {From: w20, To: w29, Zoom: 1.3}},
 		Subtitles: []Subtitle{
@@ -69,9 +71,9 @@ func TestValidate(t *testing.T) {
 	}{
 		{name: "valid hook", cut: func(*Cut) {}},
 		{
-			name: "valid teaser repeating words of a segment, without a hook",
+			name: "valid teaser repeating words of a segment: a main subtitle on words of the teaser too",
 			cut: func(c *Cut) {
-				c.Opening = Opening{Variant: TeaserOpeningVariant, Teaser: &Span{From: w2, To: w4}}
+				c.Opening.Variant, c.Opening.Teaser = TeaserOpeningVariant, &Span{From: w2, To: w4}
 				c.Subtitles = append([]Subtitle{{Text: teaserText, From: w2, To: w4, Part: TeaserSubtitlePart}}, c.Subtitles...)
 				c.Subtitles[1].Part = MainSubtitlePart
 				c.SubtitleReveal = PhraseSubtitleReveal
@@ -83,6 +85,7 @@ func TestValidate(t *testing.T) {
 			cut: func(c *Cut) {
 				c.Opening.Variant = TeaserOpeningVariant
 				c.Opening.Teaser = &Span{From: w30, To: w33}
+				c.Opening.Hook.Until = w20
 				c.Segments = []CutSegment{{From: w20, To: w29, Zoom: 1.6}, {From: w0, To: w9, Zoom: 1.0}}
 				c.Subtitles = []Subtitle{
 					{Text: teaserText, From: w30, To: w31, Part: TeaserSubtitlePart},
@@ -113,14 +116,14 @@ func TestValidate(t *testing.T) {
 		{
 			name: "teaser unknown word",
 			cut: func(c *Cut) {
-				c.Opening = Opening{Variant: TeaserOpeningVariant, Teaser: &Span{From: w30, To: "w99"}}
+				c.Opening.Variant, c.Opening.Teaser = TeaserOpeningVariant, &Span{From: w30, To: "w99"}
 			},
 			expected: []string{"opening.teaser.to: w99 not in transcript"},
 		},
 		{
 			name:     "hook missing",
 			cut:      func(c *Cut) { c.Opening.Hook = nil },
-			expected: []string{`opening.hook: required with variant "hook"`},
+			expected: []string{"opening.hook: required"},
 		},
 		{
 			name:     "hook lines",
@@ -210,7 +213,7 @@ func TestValidate(t *testing.T) {
 		{
 			name: "reel too short",
 			cut: func(c *Cut) {
-				c.Segments = []CutSegment{{From: w0, To: "w5", Zoom: 1}}
+				c.Segments = []CutSegment{{From: w0, To: w5, Zoom: 1}}
 				c.Subtitles, c.Titles = c.Subtitles[:1], nil
 			},
 			expected: []string{"segments: the reel is 3.5 s by its words, want 5–180 s"},
@@ -223,8 +226,8 @@ func TestValidate(t *testing.T) {
 		},
 		{
 			name:     "subtitle reveal",
-			cut:      func(c *Cut) { c.SubtitleReveal = "" },
-			expected: []string{`subtitle_reveal: "" is not one of`},
+			cut:      func(c *Cut) { c.SubtitleReveal = "lines" },
+			expected: []string{`subtitle_reveal: "lines" is not one of`},
 		},
 		{
 			name:     "subtitle three lines",
@@ -268,7 +271,7 @@ func TestValidate(t *testing.T) {
 		{
 			name: "subtitle across a joint",
 			cut: func(c *Cut) {
-				c.Segments = []CutSegment{{From: w0, To: w4, Zoom: 1}, {From: w20, To: w29, Zoom: 1}, {From: "w5", To: w9, Zoom: 1}}
+				c.Segments = []CutSegment{{From: w0, To: w4, Zoom: 1}, {From: w20, To: w29, Zoom: 1}, {From: w5, To: w9, Zoom: 1}}
 				c.Subtitles, c.Titles = []Subtitle{{Text: "через стык", From: w3, To: "w6"}}, nil
 			},
 		},
@@ -300,7 +303,7 @@ func TestValidate(t *testing.T) {
 		{
 			name: "teaser subtitle on words of the main part",
 			cut: func(c *Cut) {
-				c.Opening = Opening{Variant: TeaserOpeningVariant, Teaser: &Span{From: w30, To: w33}}
+				c.Opening.Variant, c.Opening.Teaser = TeaserOpeningVariant, &Span{From: w30, To: w33}
 				c.Subtitles[0].Part = TeaserSubtitlePart
 			},
 			expected: []string{"subtitles[0].from: w0 is not in the teaser part", "subtitles[0].to: w3 is not in the teaser part"},
@@ -308,7 +311,7 @@ func TestValidate(t *testing.T) {
 		{
 			name: "main subtitle on words of the teaser only",
 			cut: func(c *Cut) {
-				c.Opening = Opening{Variant: TeaserOpeningVariant, Teaser: &Span{From: w30, To: w33}}
+				c.Opening.Variant, c.Opening.Teaser = TeaserOpeningVariant, &Span{From: w30, To: w33}
 				c.Subtitles = append([]Subtitle{{Text: teaserText, From: w30, To: w33}}, c.Subtitles...)
 			},
 			expected: []string{"subtitles[0].from: w30 is not in the main part", "subtitles[0].to: w33 is not in the main part"},
@@ -316,7 +319,7 @@ func TestValidate(t *testing.T) {
 		{
 			name: "teaser subtitle after a main one",
 			cut: func(c *Cut) {
-				c.Opening = Opening{Variant: TeaserOpeningVariant, Teaser: &Span{From: w30, To: w33}}
+				c.Opening.Variant, c.Opening.Teaser = TeaserOpeningVariant, &Span{From: w30, To: w33}
 				c.Subtitles = append(c.Subtitles, Subtitle{Text: teaserText, From: w30, To: w33, Part: TeaserSubtitlePart})
 			},
 			expected: []string{"subtitles[3].part: the subtitles of the teaser go before the subtitles of the main part"},
@@ -324,7 +327,7 @@ func TestValidate(t *testing.T) {
 		{
 			name: "teaser subtitles overlap within the teaser only",
 			cut: func(c *Cut) {
-				c.Opening = Opening{Variant: TeaserOpeningVariant, Teaser: &Span{From: w2, To: w4}}
+				c.Opening.Variant, c.Opening.Teaser = TeaserOpeningVariant, &Span{From: w2, To: w4}
 				c.Subtitles = append([]Subtitle{
 					{Text: teaserText, From: w2, To: w3, Part: TeaserSubtitlePart},
 					{Text: "тизер снова", From: w3, To: w4, Part: TeaserSubtitlePart},
@@ -364,13 +367,13 @@ func TestValidate(t *testing.T) {
 		},
 		{
 			name:     "title at not kept",
-			cut:      func(c *Cut) { c.Titles[0].At = "w12" },
-			expected: []string{"titles[0].at: w12 is not in the kept segments or the teaser"},
+			cut:      func(c *Cut) { c.Titles[0].At = w12 },
+			expected: []string{"titles[0].at: w12 is not in the main part"},
 		},
 		{
 			name:     "title until not kept",
-			cut:      func(c *Cut) { c.Titles[0].Until = "w12" },
-			expected: []string{"titles[0].until: w12 is not in the kept segments or the teaser"},
+			cut:      func(c *Cut) { c.Titles[0].Until = w12 },
+			expected: []string{"titles[0].until: w12 is not in the main part"},
 		},
 		{
 			name:     "title until before at",
@@ -383,19 +386,83 @@ func TestValidate(t *testing.T) {
 			expected: []string{"titles[1]: overlaps titles[0]: one title at a time"},
 		},
 		{
-			name:     "title during the hook",
+			name:     "title on the phrase of the hook",
 			cut:      func(c *Cut) { c.Titles[0].At, c.Titles[0].Until = w2, w9 },
-			expected: []string{"titles[0].at: shown during the hook (the first 3.5 s of the main part, 0.0–3.5 s of the reel)"},
+			expected: []string{"titles[0].at: w2 is not after the phrase of the hook (opening.hook.until w2)"},
 		},
 		{
-			name: "title during the hook after the teaser",
+			name:     "title before the shortest hook ends",
+			cut:      func(c *Cut) { c.Titles[0].At = w3 },
+			expected: []string{"titles[0].at: w3 starts 1.8 s into the main part, during the hook (at least 2.0 s)"},
+		},
+		{
+			name: "title 2.4 s into the main part after a short hook phrase",
 			cut: func(c *Cut) {
-				c.Opening.Variant = TeaserOpeningVariant
-				c.Opening.Teaser = &Span{From: w30, To: w33}
+				c.Opening.Variant, c.Opening.Teaser = TeaserOpeningVariant, &Span{From: w30, To: w33}
 				c.Titles[0].At = w4
 			},
-			expected: []string{"titles[0].at: shown during the hook (the first 3.5 s of the main part, 2.3–5.8 s of the reel)"},
 		},
+		{
+			name: "title on a word of the teaser",
+			cut: func(c *Cut) {
+				c.Opening.Variant, c.Opening.Teaser = TeaserOpeningVariant, &Span{From: w30, To: w33}
+				c.Titles[0].At = w30
+			},
+			expected: []string{"titles[0].at: w30 is not in the main part"},
+		},
+		{
+			name: "title on a word of both the teaser and the main part is in the main part",
+			cut: func(c *Cut) {
+				c.Opening.Variant, c.Opening.Teaser = TeaserOpeningVariant, &Span{From: w20, To: w25}
+			},
+		},
+		{
+			name:     "titles out of the reel order",
+			cut:      func(c *Cut) { c.Titles[0], c.Titles[1] = c.Titles[1], c.Titles[0] },
+			expected: []string{"titles[1].at: before the previous title in the reel: titles go in the reel order"},
+		},
+		{
+			name: "titles overlap transitively",
+			cut: func(c *Cut) {
+				c.Titles = []Title{
+					{Text: "А", Kind: ItemTitleKind, At: w20, Until: w29},
+					{Text: "Б", Kind: ItemTitleKind, At: "w21", Until: "w22"},
+					{Text: "В", Kind: ItemTitleKind, At: w25, Until: "w26"},
+				}
+			},
+			expected: []string{"titles[1]: overlaps titles[0]", "titles[2]: overlaps titles[0]"},
+		},
+		{
+			name: "subtitles overlap transitively",
+			cut: func(c *Cut) {
+				c.Subtitles = []Subtitle{{Text: "а", From: w0, To: w9}, {Text: "б", From: w2, To: w3}, {Text: "в", From: w5, To: "w6"}}
+			},
+			expected: []string{"subtitles[1]: the words w2..w3 overlap", "subtitles[2]: the words w5..w6 overlap"},
+		},
+		{
+			name:     "hook until unknown",
+			cut:      func(c *Cut) { c.Opening.Hook.Until = unknownID },
+			expected: []string{"opening.hook.until: w999 not in transcript"},
+		},
+		{
+			name:     "hook until missing",
+			cut:      func(c *Cut) { c.Opening.Hook.Until = "" },
+			expected: []string{"opening.hook.until: missing word id"},
+		},
+		{
+			name:     "hook until cut",
+			cut:      func(c *Cut) { c.Opening.Hook.Until = w12 },
+			expected: []string{"opening.hook.until: w12 is not in the main part"},
+		},
+		{
+			name: "hook until in the teaser",
+			cut: func(c *Cut) {
+				c.Opening.Variant, c.Opening.Teaser = TeaserOpeningVariant, &Span{From: w30, To: w33}
+				c.Opening.Hook.Until = w31
+			},
+			expected: []string{"opening.hook.until: w31 is not in the main part"},
+		},
+		{name: "subtitle reveal by default", cut: func(c *Cut) { c.SubtitleReveal = DefaultSubtitleReveal }},
 		{
 			name: "all errors at once",
 			cut: func(c *Cut) {
