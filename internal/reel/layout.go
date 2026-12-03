@@ -19,6 +19,8 @@ const (
 	timePrecision = 1000
 	// teaserZoom: the teaser is the whole frame (cut.json has no zoom of it).
 	teaserZoom = 1.0
+	// gridEpsilon: times on the frame grid computed in floating point.
+	gridEpsilon = 1e-6
 )
 
 // ErrEmptyPiece: a piece of cut.json left nothing of the source (its words are outside the source).
@@ -35,9 +37,10 @@ type layoutData struct {
 	rate     float64
 }
 
-// wordTime is a word in the reel, seconds.
+// wordTime is a word in the reel, seconds: start and end by Whisper, heard — where its sound starts (by the levels;
+// Whisper's start without their contrast).
 type wordTime struct {
-	start, end float64
+	start, end, heard float64
 }
 
 // reelLayout is the reel the cut makes: its parts (the pieces of the source in the order of the reel), the joints
@@ -51,6 +54,8 @@ type reelLayout struct {
 	teaser, main map[int]wordTime
 	mainStart    float64
 	duration     float64
+	// onsets find the sound of the words; nil — Whisper's starts.
+	onsets *roughcut.Onsets
 }
 
 // piece is a span of cut.json in the order of the reel: the teaser or a segment.
@@ -81,37 +86,92 @@ func pieces(cut *Cut, t *Transcript) []piece {
 	return out
 }
 
-// buildLayout lays a valid cut out: every piece is cut out of the source by the sound (roughcut.CutSpan: one piece
-// may become several parts when its long pauses are compressed), the parts follow one another on the frame grid.
+// buildLayout lays a valid cut out: every run of pieces is cut out of the source by the sound (roughcut.CutSpan: one
+// piece may become several parts when its long pauses are compressed), the parts follow one another on the frame grid.
+// Pieces that follow one another in the source (the next starts with the word after the last of the one before) are
+// one run: cut together, as one speech, and divided in the middle of the pause between them.
 func buildLayout(d *layoutData) (*reelLayout, error) {
 	words := make([]transcription.Word, 0, len(d.transcript.Words))
 	for _, w := range d.transcript.Words {
 		words = append(words, transcription.Word{Word: w.Word, Start: w.Start, End: w.End})
 	}
 
-	l := &reelLayout{teaser: map[int]wordTime{}, main: map[int]wordTime{}}
+	l := &reelLayout{teaser: map[int]wordTime{}, main: map[int]wordTime{}, onsets: roughcut.NewOnsets(d.levels)}
+	all := pieces(d.cut, d.transcript)
 	mainSeen := false
 
-	for i, p := range pieces(d.cut, d.transcript) {
+	for i := 0; i < len(all); {
+		j := i
+		for j+1 < len(all) && all[j+1].kind == all[j].kind && all[j+1].from == all[j].to+1 {
+			j++
+		}
+
 		keep := roughcut.CutSpan(&roughcut.SpanData{
-			Words: words, From: p.from, To: p.to, Levels: d.levels, Duration: d.duration, FrameRate: d.rate,
+			Words: words, From: all[i].from, To: all[j].to, Levels: d.levels, Duration: d.duration, FrameRate: d.rate,
 			MaxPause: PauseLimit,
 		})
-		if len(keep) == 0 {
-			return nil, fmt.Errorf("failed to cut the piece %d (%s–%s): %w", i, WordID(p.from), WordID(p.to), ErrEmptyPiece)
+
+		split := splitRun(keep, words, all[i:j+1], d.rate)
+
+		for k := i; k <= j; k++ {
+			p := all[k]
+			if len(split[k-i]) == 0 {
+				return nil, fmt.Errorf("failed to cut the piece %d (%s–%s): %w", k, WordID(p.from), WordID(p.to),
+					ErrEmptyPiece)
+			}
+
+			if p.kind == MainPartKind && !mainSeen {
+				l.mainStart, mainSeen = l.duration, true
+			}
+
+			l.addPiece(p, split[k-i], words, d.rate)
 		}
 
-		if p.kind == MainPartKind && !mainSeen {
-			l.mainStart, mainSeen = l.duration, true
-		}
-
-		l.addPiece(p, keep, words, d.rate)
+		i = j + 1
 	}
 
 	return l, nil
 }
 
-// addPiece adds the kept intervals of a piece as parts, with the joints before them and their words.
+// splitRun divides the kept intervals of a run of pieces between them: at the middle of the pause between the last
+// word of a piece and the first of the next (on the frame grid), an interval across it is cut in two there.
+func splitRun(keep []roughcut.Interval, words []transcription.Word, run []piece, rate float64) [][]roughcut.Interval {
+	out := make([][]roughcut.Interval, len(run))
+	cur := 0
+
+	for _, iv := range keep {
+		for cur+1 < len(run) {
+			border := pauseMiddle(words[run[cur].to], words[run[cur+1].from], rate)
+			if iv.End <= border+gridEpsilon {
+				break
+			}
+
+			if iv.Start < border-gridEpsilon {
+				out[cur] = append(out[cur], roughcut.Interval{Start: iv.Start, End: border})
+				iv.Start = border
+			}
+
+			cur++
+		}
+
+		out[cur] = append(out[cur], iv)
+	}
+
+	return out
+}
+
+// pauseMiddle is the middle of the pause between two words, on the frame grid.
+func pauseMiddle(prev, next transcription.Word, rate float64) float64 {
+	middle := (prev.End + next.Start) / 2
+	if rate <= 0 {
+		return middle
+	}
+
+	return math.Round(middle*rate) / rate
+}
+
+// addPiece adds the kept intervals of a piece as parts, with the joints before them and their words: their times by
+// Whisper and where their sound starts (Onsets), within their part.
 func (l *reelLayout) addPiece(p piece, keep []roughcut.Interval, words []transcription.Word, rate float64) {
 	owners := intervalWords(keep, words, p.from, p.to)
 
@@ -131,15 +191,19 @@ func (l *reelLayout) addPiece(p piece, keep []roughcut.Interval, words []transcr
 			times = l.teaser
 		}
 
+		at := func(t float64) float64 { return l.duration + min(max(t, iv.Start), iv.End) - iv.Start }
+
 		for i := owners[k].from; i <= owners[k].to && owners[k].words; i++ {
-			w := words[i]
-			at := wordTime{
-				start: l.duration + min(max(w.Start, iv.Start), iv.End) - iv.Start,
-				end:   l.duration + min(max(w.End, iv.Start), iv.End) - iv.Start,
+			from := iv.Start
+			if i > 0 {
+				from = max(from, words[i-1].End)
 			}
-			times[i] = at
+
+			w := words[i]
+			tm := wordTime{start: at(w.Start), end: at(w.End), heard: at(l.onsets.Start(w, from))}
+			times[i] = tm
 			l.words = append(l.words, TimelineWord{
-				ID: WordID(i), ReelStart: roundTime(at.start), ReelEnd: roundTime(at.end), Part: len(l.parts),
+				ID: WordID(i), ReelStart: roundTime(tm.start), ReelEnd: roundTime(tm.end), Part: len(l.parts),
 			})
 		}
 

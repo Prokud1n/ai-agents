@@ -14,8 +14,9 @@ import (
 const (
 	// maxFramingZoom: the scale of a piece is at most this (cut.json: 1.0–1.6).
 	maxFramingZoom = 1.6
-	// zoomPrecision: scales are compared to hundredths, so 1.3 and 1.30000001 are one crop.
-	zoomPrecision = 100
+	// zoomStep: scales are rounded to 0.05 before the graph is built, so 1.3 and 1.32 are one copy of the frame cropped
+	// and scaled (each scale is a crop and a scale of every frame); 0.05 of a 1080 px frame is about 30 px.
+	zoomStep = 20
 
 	framingBaseLabel   = "fb"
 	framingCropLabel   = "fc"
@@ -23,6 +24,8 @@ const (
 	framingStepLabel   = "fo"
 )
 
+// ErrInvalidFraming: the spans of Cut.Framing are out of order or overlap, one is empty, its zoom is outside 1..1.6,
+// or the cut has a jump-cut Zoom too (the two would crop the frame twice).
 var ErrInvalidFraming = errors.New("framing spans must be in order, not overlapping, with the zoom within 1..1.6")
 
 // FrameSpan is a span of the reel [Start, End), seconds, shown at Zoom (1: the whole frame; 1.3: the middle 1/1.3 of
@@ -101,7 +104,7 @@ func framingGrayGraph(spans []FrameSpan, rate Rational) string {
 	return ",hue=s=0:enable='" + spansEnable(spans, rate, func(s FrameSpan) bool { return s.Gray }) + "'"
 }
 
-// framingZooms are the scales above 1 the spans use, rounded to hundredths, in the order of their first use.
+// framingZooms are the scales above 1 the spans use, rounded to zoomStep, in the order of their first use.
 func framingZooms(spans []FrameSpan) []float64 {
 	var zooms []float64
 
@@ -115,7 +118,7 @@ func framingZooms(spans []FrameSpan) []float64 {
 }
 
 func roundZoom(zoom float64) float64 {
-	return math.Round(zoom*zoomPrecision) / zoomPrecision
+	return math.Round(zoom*zoomStep) / zoomStep
 }
 
 // spansEnable is the expression of the time of the reel within the spans that match (as zoomEnable: an edge half a

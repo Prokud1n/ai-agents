@@ -57,3 +57,34 @@ func TestCutSpan(t *testing.T) {
 		})
 	}
 }
+
+func TestOnsets(t *testing.T) {
+	t.Parallel()
+
+	// The sound of the word starts 0.15 s after Whisper's start (it started the word in the silence); the sound of the
+	// second starts 0.05 s before Whisper's.
+	early := transcription.Word{Word: "раз", Start: 1.0, End: 1.6}
+	late := transcription.Word{Word: "пять", Start: 2.5, End: 3.0}
+	sound := soundOf(4, [3]float64{1.15, 1.6, testSpeech}, [3]float64{2.45, 3.0, testSpeech})
+
+	tests := []struct {
+		name     string
+		onsets   *Onsets
+		word     transcription.Word
+		from     float64
+		expected float64
+	}{
+		{name: "Whisper early: at the sound", onsets: NewOnsets(sound), word: early, expected: 1.15},
+		{name: "Whisper late: at the sound", onsets: NewOnsets(sound), word: late, from: 1.6, expected: 2.45},
+		{name: "never before from", onsets: NewOnsets(sound), word: late, from: 2.48, expected: 2.48},
+		{name: "without contrast: Whisper's start", onsets: NewOnsets(nil), word: early, expected: 1.0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.InDelta(t, tt.expected, tt.onsets.Start(tt.word, tt.from), 0.011)
+		})
+	}
+}

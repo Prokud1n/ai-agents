@@ -188,3 +188,9 @@ func cutInputArgs(src string, groups []inputGroup) []string {
 func streamLabel(input int, kind string) string {
 	return "[" + strconv.Itoa(input) + ":" + kind + ":0]"
 }
+
+// CutInputs is how many inputs the cut decodes and how many the memory budget of the decoders holds (inputLimit): more
+// only when its segments go back in the source (mergeGroups does not join those).
+func CutInputs(segments []Segment, opts RenderOptions) (inputs, limit int) {
+	return len(groupSegments(segments, opts)), inputLimit(opts.Source)
+}

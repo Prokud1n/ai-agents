@@ -95,9 +95,14 @@ func (s *Service) BurnExplicit(ctx context.Context, data *ExplicitData) (*BurnRe
 func ExplicitDocument(data *ExplicitData, style *Style) string {
 	var b strings.Builder
 
+	places := make([]titlePlace, 0, len(data.Titles))
+	for _, t := range data.Titles {
+		places = append(places, titlePlaceOf(t, data.Subtitles, style))
+	}
+
 	writeHeader(&b, style, false)
-	writeExplicitSubtitles(&b, data.Subtitles, data.FadeEvery, style)
-	b.WriteString(explicitTitleEvents(data.Titles, style))
+	writeExplicitSubtitles(&b, data, places, style)
+	b.WriteString(explicitTitleEvents(data.Titles, places, style))
 
 	if data.Hook != nil {
 		b.WriteString(explicitHookEvents(data.Hook, style))
@@ -109,22 +114,31 @@ func ExplicitDocument(data *ExplicitData, style *Style) string {
 	return b.String()
 }
 
-// writeExplicitSubtitles writes the subtitles in the Main style at its place: the lines as they are (escaped), a line
-// longer than layout.max_line_chars squeezed, a fade in after a gap (or every one with fadeEvery).
-func writeExplicitSubtitles(b *strings.Builder, subs []ExplicitSubtitle, fadeEvery bool, style *Style) {
+// writeExplicitSubtitles writes the subtitles in the Main style at its place (lower under a heading above them that
+// takes their place: titlePlace.subtitles): the lines as they are (escaped, never wrapped: \q2), a line longer than
+// layout.max_line_chars squeezed, a fade in after a gap (or every one with FadeEvery).
+func writeExplicitSubtitles(b *strings.Builder, data *ExplicitData, places []titlePlace, style *Style) {
 	prevEnd := math.Inf(-1)
 
-	for _, sub := range subs {
+	for _, sub := range data.Subtitles {
 		if sub.End <= sub.Start {
 			continue
 		}
 
 		fade := 0
-		if fadeEvery || sub.Start-prevEnd > explicitJoin {
+		if data.FadeEvery || sub.Start-prevEnd > explicitJoin {
 			fade = min(style.Layout.FadeIn, int((sub.End-sub.Start)*millisPerSecond)/2)
 		}
 
-		writeDialogue(b, sub.Start, sub.End, 0, fadePrefix(fade)+explicitLines(sub.Text, style.lineChars()))
+		margin := 0
+
+		for i, t := range data.Titles {
+			if t.Start < sub.End && sub.Start < t.End {
+				margin = max(margin, places[i].subtitles)
+			}
+		}
+
+		writeDialogue(b, sub.Start, sub.End, margin, `{\q2`+fadTag(fade, 0)+"}"+explicitLines(sub.Text, style.lineChars()))
 		prevEnd = sub.End
 	}
 }
@@ -148,38 +162,84 @@ func explicitLines(text string, maxChars int) string {
 	return strings.Join(out, assLineBreak)
 }
 
-// explicitTitleEvents are the headings in the Section style: above the subtitles the bottom of the heading stands
-// where the style's one-line heading ends (its lines go up), below them its top stands hook.gap under the place of
-// the longest subtitle (layout.max_lines lines at layout.margin_top); centered, fading in and out.
-func explicitTitleEvents(titles []ExplicitTitle, style *Style) string {
+// titlePlace is where a heading stands: its top, px, and the margin of the subtitles shown with it (0: the style's).
+type titlePlace struct {
+	top, subtitles int
+}
+
+// titlePlaceOf places a heading clear of the top line and the subtitles. Above them its bottom is where the style's
+// one-line heading ends (section.margin + size), its lines going up, but its top not over the top line (its band
+// and hook.gap): a heading too tall for the room pushes the subtitles shown with it down, the gap of the style kept
+// between them. Below them its top is hook.gap under the subtitles shown with it (their lines as they are, one
+// without any).
+func titlePlaceOf(t ExplicitTitle, subs []ExplicitSubtitle, style *Style) titlePlace {
+	c, l := &style.Section, &style.Layout
+	height := titleHeight(lineCount(t.Text), c.Size)
+
+	if t.Below {
+		shown := 1
+
+		for _, s := range subs {
+			if s.Start < t.End && t.Start < s.End {
+				shown = max(shown, lineCount(s.Text))
+			}
+		}
+
+		return titlePlace{top: l.MarginTop + int(float64(shown*style.Text.Size)*lineHeightFactor) + style.Hook.Gap}
+	}
+
+	bottom := c.Margin + c.Size
+	place := titlePlace{top: max(bottom-height, topbarBottom(style)+style.Hook.Gap)}
+
+	if gap := max(l.MarginTop-bottom, 0); place.top+height+gap > l.MarginTop {
+		place.subtitles = place.top + height + gap
+	}
+
+	return place
+}
+
+// titleHeight is the height of a heading of the lines, px: the first as tall as the font size, the next ones a line
+// spacing each.
+func titleHeight(lines, size int) int {
+	return size + int(float64((lines-1)*size)*lineHeightFactor)
+}
+
+// lineCount is the number of lines of a text ("\n" breaks a line).
+func lineCount(text string) int {
+	return strings.Count(text, "\n") + 1
+}
+
+// topbarBottom is the bottom of the band of the top line, px (the top safe zone without one).
+func topbarBottom(style *Style) int {
+	if !style.Topbar.Enabled {
+		return SafeZoneTop
+	}
+
+	_, bottom := style.topbarSpan()
+
+	return bottom
+}
+
+// explicitTitleEvents are the headings in the Section style at their places (titlePlaceOf), centered, fading in and
+// out, never wrapped.
+func explicitTitleEvents(titles []ExplicitTitle, places []titlePlace, style *Style) string {
 	c := &style.Section
 
 	var b strings.Builder
 
-	for _, t := range titles {
+	for i, t := range titles {
 		if t.End <= t.Start {
 			continue
 		}
 
-		place := fmt.Sprintf(`\an%d\pos(%d,%d)`, bottomAlignment, FrameWidth/2, c.Margin+c.Size)
-		if t.Below {
-			place = fmt.Sprintf(`\an%d\pos(%d,%d)`, topAlignment, FrameWidth/2, titleBelowTop(style))
-		}
-
 		fade := min(c.Fade, int((t.End-t.Start)*millisPerSecond)/2)
 
-		fmt.Fprintf(&b, "Dialogue: %d,%s,%s,%s,,0,0,0,,{%s%s}%s\n", hookLayer, formatTime(t.Start), formatTime(t.End),
-			sectionStyleName, place, fadTag(fade, fade), explicitLines(t.Text, style.sectionLineChars()))
+		fmt.Fprintf(&b, "Dialogue: %d,%s,%s,%s,,0,0,0,,{\\an%d\\pos(%d,%d)\\q2%s}%s\n", hookLayer, formatTime(t.Start),
+			formatTime(t.End), sectionStyleName, topAlignment, FrameWidth/2, places[i].top, fadTag(fade, fade),
+			explicitLines(t.Text, style.sectionLineChars()))
 	}
 
 	return b.String()
-}
-
-// titleBelowTop is the top of a heading below the subtitles, px.
-func titleBelowTop(style *Style) int {
-	l := &style.Layout
-
-	return l.MarginTop + int(float64(l.MaxLines*style.Text.Size)*lineHeightFactor) + style.Hook.Gap
 }
 
 // explicitHookEvents are the hook of the lines: the select animation, or the hook still at the place where the

@@ -16,7 +16,7 @@ func TestFramingGraph(t *testing.T) {
 		{Start: 0, End: 2, Zoom: 1, Gray: true},
 		{Start: 2, End: 4, Zoom: 1.5},
 		{Start: 4, End: 6, Zoom: 1.3},
-		{Start: 6, End: 8, Zoom: 1.50000001},
+		{Start: 6, End: 8, Zoom: 1.52}, // rounded to 1.5: the same copy
 	}
 
 	zoom := framingZoomGraph(spans, rate, 1080, 1920)

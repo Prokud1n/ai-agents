@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/Prokud1n/ai-agents/internal/config"
+	"github.com/Prokud1n/ai-agents/internal/editjob"
 	"github.com/Prokud1n/ai-agents/internal/providers/ffmpeg"
 	"github.com/Prokud1n/ai-agents/internal/roughcut"
 	"github.com/Prokud1n/ai-agents/internal/subtitles"
@@ -60,11 +61,19 @@ type Renderer struct {
 	media  sourceProber
 	burner explicitBurner
 	topbar *config.Reel
-	log    *slog.Logger
+	// styleFile is SUBTITLES_STYLE_FILE: render draws the trainer's style whatever it says (a warning).
+	styleFile string
+	log       *slog.Logger
 }
 
-func NewRenderer(media sourceProber, burner explicitBurner, topbar *config.Reel, log *slog.Logger) *Renderer {
-	return &Renderer{media: media, burner: burner, topbar: topbar, log: log}
+func NewRenderer(
+	media sourceProber,
+	burner explicitBurner,
+	topbar *config.Reel,
+	subs *config.Subtitles,
+	log *slog.Logger,
+) *Renderer {
+	return &Renderer{media: media, burner: burner, topbar: topbar, styleFile: subs.StyleFile, log: log}
 }
 
 // sourceFiles are the files of the source directory a render reads.
@@ -88,8 +97,11 @@ func (r *Renderer) Render(ctx context.Context, data *RenderData) (*RenderResult,
 
 	cut, err := LoadCut(data.Cut)
 
+	// A file that cannot be read is a failure of the run (exit code 3), one that cannot be parsed an invalid cut.
+	var pathErr *fs.PathError
+
 	switch {
-	case errors.Is(err, fs.ErrNotExist):
+	case errors.As(err, &pathErr):
 		return nil, err
 	case err != nil:
 		return nil, &InvalidCutError{Errors: []error{err}}
@@ -119,12 +131,27 @@ func (r *Renderer) Render(ctx context.Context, data *RenderData) (*RenderResult,
 	}
 
 	r.warn(ctx, cut, plan)
+	r.warnInputs(ctx, plan, &info, rate)
 
-	if err := os.MkdirAll(data.Out, DirMode); err != nil {
-		return nil, fmt.Errorf("failed to create %s: %w", data.Out, err)
+	if err := prepareOut(data.Out); err != nil {
+		return nil, err
 	}
 
 	return r.render(ctx, &renderJob{cut: cut, files: files, info: &info, rate: rate, plan: plan, out: data.Out})
+}
+
+// prepareOut creates the round directory and removes timeline.json of an earlier render: it must not stay next to a
+// reel it was not made with (it is written after the reel, so a failed render leaves none).
+func prepareOut(dir string) error {
+	if err := os.MkdirAll(dir, DirMode); err != nil {
+		return fmt.Errorf("failed to create %s: %w", dir, err)
+	}
+
+	if err := os.Remove(filepath.Join(dir, TimelineFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("failed to remove the old %s: %w", TimelineFile, err)
+	}
+
+	return nil
 }
 
 // readSourceDir reads transcript.json and levels.json and finds the source.
@@ -153,6 +180,7 @@ type reelPlan struct {
 	subtitles []TimelineSubtitle
 	titles    []TimelineTitle
 	hook      *TimelineHook
+	hookZoom  hookZoom
 	framing   []ffmpeg.FrameSpan
 }
 
@@ -166,13 +194,15 @@ func planReel(cut *Cut, files *sourceFiles, duration, rate float64) (*reelPlan, 
 	}
 
 	hook := hookTime(cut, files.transcript, layout, rate)
+	hz := hookZoomOf(layout.parts, hook, cut.Opening.Hook.Zoom)
 
 	return &reelPlan{
 		layout:    layout,
-		subtitles: subtitleTimes(cut, files.transcript, layout),
+		subtitles: subtitleTimes(cut, files.transcript, layout, hook),
 		titles:    titleTimes(cut, files.transcript, layout, hook.ReelEnd),
 		hook:      hook,
-		framing:   framingSpans(layout.parts, hook, cut.Opening.Hook.Zoom),
+		hookZoom:  hz,
+		framing:   framingSpans(layout.parts, hz),
 	}, nil
 }
 
@@ -253,7 +283,9 @@ func explicitData(job *renderJob, topbar *config.Reel) *subtitles.ExplicitData {
 	}
 
 	for _, s := range p.subtitles {
-		data.Subtitles = append(data.Subtitles, subtitles.ExplicitSubtitle{Text: s.Text, Start: s.ReelStart, End: s.ReelEnd})
+		if s.UnderHook != HiddenUnderHook {
+			data.Subtitles = append(data.Subtitles, subtitles.ExplicitSubtitle{Text: s.Text, Start: s.ReelStart, End: s.ReelEnd})
+		}
 	}
 
 	for i, t := range p.titles {
@@ -265,7 +297,8 @@ func explicitData(job *renderJob, topbar *config.Reel) *subtitles.ExplicitData {
 	return data
 }
 
-// warn logs what the render does not draw yet (W1.5) and the texts that came out empty or under the hook.
+// warn logs what the render does not draw yet (W1.5), what it changed of the decision (the texts under the hook, the
+// zoom of the hook in the middle of the speech) and what of the configuration it does not use.
 func (r *Renderer) warn(ctx context.Context, cut *Cut, p *reelPlan) {
 	h := cut.Opening.Hook
 
@@ -281,9 +314,14 @@ func (r *Renderer) warn(ctx context.Context, cut *Cut, p *reelPlan) {
 		r.log.WarnContext(ctx, "reel: subtitle_reveal words is drawn as whole lines fading in for now (W1.5)")
 	}
 
+	if p.hookZoom.midPhrase {
+		r.log.WarnContext(ctx, "reel: the zoom of the hook changes in the middle of the speech: no joint near the end "+
+			"of the hook", "hook_end", p.hook.ReelEnd, "hook_zoom", h.Zoom)
+	}
+
 	for _, s := range p.subtitles {
-		if s.ReelStart < p.hook.ReelEnd && s.ReelEnd > p.hook.ReelStart {
-			r.log.WarnContext(ctx, "reel: a subtitle is shown under the hook", "index", s.Index,
+		if s.UnderHook != "" {
+			r.log.WarnContext(ctx, "reel: a subtitle is under the hook", "index", s.Index, "under_hook", s.UnderHook,
 				"text", strings.ReplaceAll(s.Text, LineBreak, " "))
 		}
 	}
@@ -292,5 +330,39 @@ func (r *Renderer) warn(ctx context.Context, cut *Cut, p *reelPlan) {
 		if t.ReelEnd <= t.ReelStart {
 			r.log.WarnContext(ctx, "reel: a title ends before the hook does and is not shown", "index", t.Index)
 		}
+	}
+
+	r.warnConfig(ctx)
+}
+
+// warnConfig logs a top line that is not drawn and the style file render does not read.
+func (r *Renderer) warnConfig(ctx context.Context) {
+	if r.styleFile != "" {
+		r.log.WarnContext(ctx, "reel: SUBTITLES_STYLE_FILE is ignored, render draws the trainer's style",
+			"file", r.styleFile)
+	}
+
+	if !subtitles.DefaultStyle().Topbar.Enabled {
+		r.log.WarnContext(ctx, "reel: the style has no top line")
+
+		return
+	}
+
+	for name, text := range map[string]string{"REELS_TOPBAR_LEFT": r.topbar.TopbarLeft, "REELS_TOPBAR_RIGHT": r.topbar.TopbarRight} {
+		if err := editjob.CheckTopbar(text); err != nil {
+			r.log.WarnContext(ctx, "reel: a text of the top line is invalid and not drawn", "variable", name, "error", err)
+		}
+	}
+}
+
+// warnInputs logs a cut that decodes more inputs than the memory budget holds (segments that go back in the source
+// get inputs of their own).
+func (r *Renderer) warnInputs(ctx context.Context, p *reelPlan, info *ffmpeg.MediaInfo, rate ffmpeg.Rational) {
+	inputs, limit := ffmpeg.CutInputs(p.layout.segments, ffmpeg.RenderOptions{
+		FrameRate: rate, Offset: roughcut.AudioOffset(info), Source: info.Frame(),
+	})
+	if inputs > limit {
+		r.log.WarnContext(ctx, "reel: more inputs than the memory budget of the decoders holds", "inputs", inputs,
+			"limit", limit, "width", info.Width, "height", info.Height, "pixel_format", info.PixelFormat)
 	}
 }

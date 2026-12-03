@@ -14,11 +14,12 @@ const (
 	MinSubtitleShown = 0.6
 )
 
-// subtitleTimes are the times of the subtitles of a valid cut: from the start of the first word (in its part of the
-// reel) to the start of the next subtitle when it follows within SubtitleHoldGap of the end of the last word,
-// otherwise SubtitleTail after it; at least MinSubtitleShown, never into the next subtitle, the end of the teaser
-// (a subtitle of the teaser) or past the reel.
-func subtitleTimes(cut *Cut, t *Transcript, l *reelLayout) []TimelineSubtitle {
+// subtitleTimes are the times of the subtitles of a valid cut: from the start of the sound of the first word (in its
+// part of the reel) to the start of the sound of the next subtitle when it follows within SubtitleHoldGap of the end of
+// the last word, otherwise SubtitleTail after it; at least MinSubtitleShown, never into the next subtitle, the end of
+// the teaser (a subtitle of the teaser) or past the reel. Then the hook: a subtitle that starts under it starts at its
+// end (ShiftedUnderHook), one wholly under it is not shown (HiddenUnderHook).
+func subtitleTimes(cut *Cut, t *Transcript, l *reelLayout, hook *TimelineHook) []TimelineSubtitle {
 	type shown struct {
 		start, last float64
 		teaser      bool
@@ -34,7 +35,7 @@ func subtitleTimes(cut *Cut, t *Transcript, l *reelLayout) []TimelineSubtitle {
 
 		from, _ := t.WordIndex(s.From)
 		to, _ := t.WordIndex(s.To)
-		spans = append(spans, shown{start: times[from].start, last: times[to].end, teaser: s.Part == TeaserSubtitlePart})
+		spans = append(spans, shown{start: times[from].heard, last: times[to].end, teaser: s.Part == TeaserSubtitlePart})
 	}
 
 	out := make([]TimelineSubtitle, 0, len(spans))
@@ -55,10 +56,28 @@ func subtitleTimes(cut *Cut, t *Transcript, l *reelLayout) []TimelineSubtitle {
 			end = min(end, l.mainStart)
 		}
 
-		out = append(out, TimelineSubtitle{
+		out = append(out, underHook(TimelineSubtitle{
 			Index: i, Text: cut.Subtitles[i].Text, ReelStart: roundTime(s.start), ReelEnd: roundTime(max(end, s.start)),
-		})
+		}, hook))
 	}
+
+	return out
+}
+
+// underHook moves the start of a subtitle that starts under the hook to its end, or hides one wholly under it.
+func underHook(s TimelineSubtitle, hook *TimelineHook) TimelineSubtitle {
+	if hook == nil || s.ReelStart >= hook.ReelEnd || s.ReelEnd <= hook.ReelStart {
+		return s
+	}
+
+	out := s
+	if s.ReelEnd <= hook.ReelEnd {
+		out.UnderHook = HiddenUnderHook
+
+		return out
+	}
+
+	out.ReelStart, out.UnderHook = hook.ReelEnd, ShiftedUnderHook
 
 	return out
 }
@@ -80,14 +99,14 @@ func hookTime(cut *Cut, t *Transcript, l *reelLayout, rate float64) *TimelineHoo
 	}
 }
 
-// titleTimes are the times of the titles of a valid cut: from the start of the word at to the end of the word until
-// (the end of the reel for UntilEnd); a title that would start under the hook starts at its end.
+// titleTimes are the times of the titles of a valid cut: from the start of the sound of the word at to the end of the
+// word until (the end of the reel for UntilEnd); a title that would start under the hook starts at its end.
 func titleTimes(cut *Cut, t *Transcript, l *reelLayout, hookEnd float64) []TimelineTitle {
 	out := make([]TimelineTitle, 0, len(cut.Titles))
 
 	for i, title := range cut.Titles {
 		at, _ := t.WordIndex(title.At)
-		start, end := l.main[at].start, l.duration
+		start, end := l.main[at].heard, l.duration
 
 		if title.Until != UntilEnd {
 			until, _ := t.WordIndex(title.Until)

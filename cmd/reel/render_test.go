@@ -22,7 +22,7 @@ func TestRunRenderInvalidCut(t *testing.T) {
 	dir := filepath.Dir(round)
 
 	require.NoError(t, reel.Save(filepath.Join(dir, reel.LevelsFile), &reel.Levels{Window: 0.01, DB: []float64{-60}}))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "src.mov"), nil, reel.FileMode))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, testSource), nil, reel.FileMode))
 
 	code, stdout, stderr := runCaptured(t, renderName, flagCut, cut, flagOut, round)
 
@@ -30,6 +30,25 @@ func TestRunRenderInvalidCut(t *testing.T) {
 	assert.Contains(t, stdout, "segments[0].to: w999 not in transcript\n")
 	assert.Contains(t, stderr, "reel render: cut.json is invalid")
 	assert.NoFileExists(t, filepath.Join(round, reel.ReelFile))
+}
+
+// TestRunRenderUnreadableCut: a cut.json that cannot be read is a failure of the run (3), not an invalid cut (1).
+func TestRunRenderUnreadableCut(t *testing.T) {
+	t.Parallel()
+
+	cut := writeRun(t, `{}`)
+	round := filepath.Dir(cut)
+	dir := filepath.Dir(round)
+
+	require.NoError(t, reel.Save(filepath.Join(dir, reel.LevelsFile), &reel.Levels{Window: 0.01, DB: []float64{-60}}))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, testSource), nil, reel.FileMode))
+	require.NoError(t, os.Remove(cut))
+
+	code, stdout, stderr := runCaptured(t, renderName, flagCut, cut, flagOut, round)
+
+	assert.Equal(t, exitFailure, code, stderr)
+	assert.Empty(t, stdout)
+	assert.Contains(t, stderr, "failed to read cut.json")
 }
 
 func TestParseRenderFlags(t *testing.T) {

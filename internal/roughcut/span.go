@@ -71,3 +71,31 @@ func SourceDuration(info *ffmpeg.MediaInfo) float64 {
 
 // JunctionFade is the audio fade in and out of every kept fragment of a render, against clicks at the joints.
 const JunctionFade = junctionFade
+
+// Onsets finds where the sound of words starts by the level of the source (reel render shows a text from the voice,
+// not from Whisper's start, which is off by tens of milliseconds both ways). Nil without the contrast of the levels:
+// Start then gives Whisper's start.
+type Onsets struct {
+	levels *speechLevels
+}
+
+// NewOnsets prepares the levels; nil without levels or without the contrast between speech and silence.
+func NewOnsets(l *ffmpeg.Levels) *Onsets {
+	levels := newSpeechLevels(l)
+	if levels == nil {
+		return nil
+	}
+
+	return &Onsets{levels: levels}
+}
+
+// Start is where the sound of the word starts (speechStart): the start of the speech before Whisper's start, at most
+// speechReach earlier and never before from (the end of the word before it, the start of its piece); a word Whisper
+// started early, in the silence, starts at its first sound inside it.
+func (o *Onsets) Start(w transcription.Word, from float64) float64 {
+	if o == nil {
+		return w.Start
+	}
+
+	return o.levels.speechStart(w.Start, innerStart(w), max(w.Start-speechReach, from))
+}

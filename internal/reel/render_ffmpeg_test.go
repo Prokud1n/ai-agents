@@ -129,7 +129,7 @@ func TestRenderWithFFmpeg(t *testing.T) {
 	burner, err := subtitles.NewService(runner, &config.Subtitles{FontsDir: testFonts()}, log)
 	require.NoError(t, err)
 
-	renderer := NewRenderer(runner, burner, &config.Reel{TopbarLeft: "tg: test", TopbarRight: "2x"}, log)
+	renderer := NewRenderer(runner, burner, &config.Reel{TopbarLeft: "tg: test", TopbarRight: "2x"}, &config.Subtitles{}, log)
 	result, err := renderer.Render(t.Context(), &RenderData{Cut: cutPath, Out: round})
 	require.NoError(t, err)
 	assert.Empty(t, result.FontFallbacks)
@@ -175,7 +175,9 @@ func assertTimeline(t *testing.T, tl *Timeline) {
 	assert.Equal(t, fps30, tl.FPS)
 
 	require.Len(t, tl.Subtitles, 3)
-	assert.InDelta(t, tl.Words[0].ReelStart, tl.Subtitles[0].ReelStart, 1e-3, "a subtitle starts with its first word")
+	assert.InDelta(t, tl.Words[0].ReelStart, tl.Subtitles[0].ReelStart, 0.02, "a subtitle starts with the sound of its first word")
+	assert.Equal(t, ShiftedUnderHook, tl.Subtitles[1].UnderHook, "w8 starts under the hook")
+	assert.InDelta(t, tl.Hook.ReelEnd, tl.Subtitles[1].ReelStart, 1e-9)
 	require.NotNil(t, tl.Hook)
 	assert.InDelta(t, tl.Parts[1].ReelStart, tl.Hook.ReelStart, 1e-3, "the hook starts the main part")
 	assert.InDelta(t, HookMinDuration, tl.Hook.ReelEnd-tl.Hook.ReelStart, renderFrame)
