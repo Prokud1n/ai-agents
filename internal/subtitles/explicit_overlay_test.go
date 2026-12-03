@@ -199,8 +199,9 @@ func assertCameraBox(t *testing.T, i int, box [2]point, style *Style) {
 		i, box)
 
 	if box[1].y >= float64(style.Layout.MarginTop) {
-		assert.GreaterOrEqual(t, box[0].y, float64(style.Layout.MarginTop+style.Layout.MaxLines*style.Text.Size),
-			"item %d under the subtitles: %v", i, box)
+		lines := float64(style.Layout.MaxLines*style.Text.Size) * lineHeightFactor
+		assert.GreaterOrEqual(t, box[0].y, float64(style.Layout.MarginTop)+lines, "item %d under the subtitles: %v", i,
+			box)
 	}
 }
 

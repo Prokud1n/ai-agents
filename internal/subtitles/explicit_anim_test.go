@@ -42,6 +42,11 @@ func TestRevealLines(t *testing.T) {
 			starts: []int{200}, opaque: 2, lines: 1,
 		},
 		{
+			name: "repeated spaces kept", sub: ExplicitSubtitle{Text: "раз  два", Start: 0, End: 1,
+				Reveal: []float64{0, 0.5}},
+			starts: []int{0, 500}, lines: 1,
+		},
+		{
 			name: "fewer moments than words: the last one", sub: ExplicitSubtitle{Text: "раз два три", Start: 0,
 				End: 1, Reveal: []float64{0.1}},
 			starts: []int{100, 100, 100}, lines: 1,
@@ -122,15 +127,21 @@ func TestTypewriterSteps(t *testing.T) {
 	}{
 		{name: "a long hook: typed in 1.2 s", start: 3, end: 6, letters: 12, typing: 4.2, blinks: 5},
 		{name: "a short hook: in 60 % of it", start: 0, end: 2, letters: 8, typing: 1.2, blinks: 2},
-		{name: "more letters than centiseconds", start: 0, end: 2.5, letters: 150, typing: 1.2, blinks: 4},
+		// The blink from 2.0 would leave 0.1 s: it lasts to the end.
+		{name: "more letters than centiseconds", start: 0, end: 2.5, letters: 150, typing: 1.2, blinks: 3},
+		// A blink of 2 cs at the end joins the one before it.
+		{name: "a short last blink", start: 0, end: 2.02, letters: 8, typing: 1.2, blinks: 2},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			steps := typewriterSteps(tt.start, tt.end, tt.letters)
+			steps := typewriterSteps(tt.start, tt.end, tt.letters, typewriterTestFade)
 			require.NotEmpty(t, steps)
+
+			last := steps[len(steps)-1]
+			assert.GreaterOrEqual(t, last.end-last.start, centiseconds(typewriterTestFade), "the last step holds the fade")
 
 			assert.Equal(t, centiseconds(tt.start), steps[0].start, "the first step at the start of the hook")
 			assert.Equal(t, 0, steps[0].typed)
@@ -173,6 +184,31 @@ func TestTypewriterSteps(t *testing.T) {
 			}
 		})
 	}
+}
+
+// typewriterTestFade is the fade out of the hook of the tests, s.
+const typewriterTestFade = 0.15
+
+// TestTypewriterWidth: the lines of the typewriter with their two cursors fit between the hook's side margins — the
+// scale is fitted to them (a hook of 3 × 28 characters), and the document draws the hook at that scale.
+func TestTypewriterWidth(t *testing.T) {
+	t.Parallel()
+
+	style := DefaultStyle()
+	hook := &ExplicitHook{
+		Lines: []string{"АБВГДЕЖЗИКЛМНОПРСТУФХЦЧШЩЭЮЯ", "ЯЮЭЩШЧЦХФУТСРПОНМЛКИЗЖЕДГВБА", "ШИРОКАЯ СТРОКА ИЗ ДВАДЦАТИ В"},
+		Start: 0, End: 3, Typewriter: true,
+	}
+	words, lines := hookLineWords(hook.Lines)
+	withCursors := cursorWords(words, lines)
+	sel := selectionOf(withCursors, lines, &style)
+
+	width := linesWidth(withCursors, lines, &style) * float64(sel.scale) / percentBase
+	assert.LessOrEqual(t, width, float64(FrameWidth-2*style.hookMarginSide()))
+	assert.Greater(t, linesWidth(withCursors, lines, &style), linesWidth(words, lines, &style), "the cursors count")
+
+	doc := ExplicitDocument(&ExplicitData{Duration: 5, Hook: hook}, &style)
+	assert.Contains(t, doc, scaleTags(float64(sel.scale))+"}", "the scale of the lines with the cursors")
 }
 
 func TestTypedText(t *testing.T) {
@@ -274,12 +310,16 @@ func TestExplicitTypewriterHook(t *testing.T) {
 	events := hookEvents(doc)
 
 	letters := len([]rune("ПЕЧАТЬ {ХУКА}ДВЕ"))
-	// A step a letter, all typed in 1.2 s, then the cursor blinks (1.3 s: 4 steps).
-	require.Len(t, events, letters+4)
+	// A step a letter, all typed in 1.2 s, then the cursor blinks (1.3 s: 3 steps, the last one 0.5 s).
+	require.Len(t, events, letters+3)
 	assert.True(t, strings.HasPrefix(events[0], "Dialogue: 2,0:00:02.00,"))
 	assert.Contains(t, events[letters], ",0:00:03.20,", "typed by 2 + 1.2 s")
 	assert.True(t, strings.HasSuffix(strings.Split(events[len(events)-1], ",")[2], "0:00:04.50"))
-	assert.Contains(t, events[len(events)-1], `\fad(0,100)`, "the hook fades out over its last step (0.1 s)")
+	assert.Contains(t, events[len(events)-1], `\fad(0,150)`, "the hook fades out with the cursor")
+
+	for _, e := range events {
+		assert.Contains(t, e, `{\an5\q2\pos(`, "libass never wraps the typed lines")
+	}
 	assert.Contains(t, events[1], `{\alpha&HFF&}`, "the letters not typed are transparent")
 	assert.Contains(t, doc, `\{ХУКА\}`, "escaped")
 	assert.NotContains(t, doc, `{ХУКА}`)

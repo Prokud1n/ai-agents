@@ -333,6 +333,10 @@ func (r *Renderer) warn(ctx context.Context, cut *Cut, p *reelPlan) {
 	h := cut.Opening.Hook
 
 	for _, i := range p.uneven {
+		if p.subtitles[i].UnderHook == HiddenUnderHook {
+			continue // not shown: nothing is revealed
+		}
+
 		r.log.WarnContext(ctx, "reel: the words of a subtitle text do not match its words, they are revealed evenly",
 			"index", i, "text_words", len(subtitles.RevealWords(cut.Subtitles[i].Text)),
 			"text", strings.ReplaceAll(cut.Subtitles[i].Text, LineBreak, " "))

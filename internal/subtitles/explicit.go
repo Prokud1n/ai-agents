@@ -280,6 +280,10 @@ func explicitHookEvents(h *ExplicitHook, style *Style) string {
 	}
 
 	sel := selectionOf(words, lines, style)
+	if h.Typewriter && !h.Select {
+		// The lines of the typewriter hold two cursors each: the scale fits them too.
+		sel = selectionOf(cursorWords(words, lines), lines, style)
+	}
 
 	speed := ""
 	if h.SpeedLines {
@@ -290,7 +294,7 @@ func explicitHookEvents(h *ExplicitHook, style *Style) string {
 	case h.Select:
 		return speed + selectEventsOf(words, lines, selectTimesFrom(h.Start, h.End, style), style)
 	case h.Typewriter:
-		return speed + typewriterEvents(h, words, lines, style)
+		return speed + typewriterEvents(h, words, lines, &sel, style)
 	}
 
 	fade := min(style.Hook.Fade, int((h.End-h.Start)*millisPerSecond)/2)

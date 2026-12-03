@@ -41,6 +41,8 @@ var (
 	// the lower left corner).
 	rightBand  = region{x: 1050, y: 600, w: 30, h: 1300}
 	bottomBand = region{x: 300, y: 1890, w: 780, h: 30}
+	// subtitleZone holds the two lines of a subtitle (their top at 455, 75 px a line).
+	subtitleZone = region{x: 140, y: 450, w: 800, h: 165}
 )
 
 const (
@@ -50,6 +52,9 @@ const (
 	redChroma = 160
 	// typedPixels: the whole hook in the zone is at least this many bright pixels.
 	typedPixels = 1000
+	// revealCheck: the first word is read this long after its sound starts (the line has faded in, the next word of
+	// the text is revealed 0.4 s later), s.
+	revealCheck = 0.25
 )
 
 func TestRenderAnimationsWithFFmpeg(t *testing.T) {
@@ -76,6 +81,16 @@ func TestRenderAnimationsWithFFmpeg(t *testing.T) {
 		countAbove(t, video, start+1.5, bottomBand, textLuma)
 	assert.Positive(t, early, "speed lines at the edges")
 	assert.Zero(t, late, "no speed lines after 1.5 s")
+
+	// The reveal of the words: when the first word of «слова по одному, по мере речи» is said (after the fade in of
+	// the line) only it is opaque white, the rest translucent; at the end of the line all of it is.
+	sub := tl.Subtitles[2]
+	require.Empty(t, sub.UnderHook)
+
+	said := countAbove(t, video, sub.ReelStart+revealCheck, subtitleZone, textLuma)
+	whole := countAbove(t, video, sub.ReelEnd-revealCheck/2, subtitleZone, textLuma)
+	assert.Positive(t, said, "the first word is opaque")
+	assert.Less(t, said*2, whole, "the first word %d bright pixels, the whole line %d", said, whole)
 
 	// The camera interface: the red dot of REC over the black-and-white teaser, not over the main part.
 	teaser := tl.Parts[0]

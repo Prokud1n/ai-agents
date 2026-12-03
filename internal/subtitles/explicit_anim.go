@@ -23,14 +23,16 @@ const (
 // revealLines are the lines of the subtitle (squeezed as explicitLines does) with every word that has a letter or a
 // digit (revealWord) translucent until its moment in Reveal (by the order of such words; past the moments — the
 // last one) and opaque over revealFade from it; a word said before the subtitle starts (it was shifted under the hook)
-// is opaque at once. A word of punctuation alone («—») takes the look of the word before it (the overrides go on).
+// is opaque at once. A word of punctuation alone («—») takes the look of the word before it (the overrides go on);
+// the spaces are kept as written.
 func revealLines(sub *ExplicitSubtitle, style *Style) string {
 	shown := `\1a` + assOverrideAlpha(style.Text.Color) + `\4a` + assOverrideAlpha(style.Shadow.Color)
 	faint := `\1a` + fadedAlpha(style.Text.Color, revealAlpha) + `\4a` + fadedAlpha(style.Shadow.Color, revealAlpha)
 	word := 0
 
 	return writeLines(sub.Text, style.lineChars(), func(line string) string {
-		fields := strings.Fields(line)
+		// Split by single spaces: repeated spaces stay as written (explicitLines keeps them too).
+		fields := strings.Split(line, " ")
 		out := make([]string, 0, len(fields))
 
 		for _, f := range fields {
@@ -64,9 +66,12 @@ func revealWord(word string) bool {
 func RevealWords(text string) []string {
 	var out []string
 
-	for _, f := range strings.Fields(text) {
-		if revealWord(f) {
-			out = append(out, f)
+	// The words as revealLines splits them: by the lines, then by single spaces.
+	for _, line := range strings.Split(text, "\n") {
+		for _, f := range strings.Split(line, " ") {
+			if revealWord(f) {
+				out = append(out, f)
+			}
 		}
 	}
 
@@ -98,9 +103,10 @@ type typewriterStep struct {
 }
 
 // typewriterSteps are the events of a hook of total letters from start to end, seconds: a step a letter (0..total
-// typed) over the typing, then the blinking cursor. Steps are on the centisecond grid of ASS; one that rounds to
-// nothing is dropped.
-func typewriterSteps(start, end float64, total int) []typewriterStep {
+// typed) over the typing, then the blinking cursor; a blink step after which less than fade (s) of the hook would be
+// left lasts to its end (the last step holds the whole fade out). Steps are on the centisecond grid of ASS; one that
+// rounds to nothing is dropped.
+func typewriterSteps(start, end float64, total int, fade float64) []typewriterStep {
 	typing := min(typewriterTyping, typewriterShare*(end-start))
 	cs := func(t float64) int { return int(math.Round(t * centisecondsPerSecond)) }
 
@@ -118,19 +124,28 @@ func typewriterSteps(start, end float64, total int) []typewriterStep {
 
 	cursor := true
 	for t := start + typing; t < end; t += typewriterBlink {
-		add(t, t+typewriterBlink, total, cursor)
+		next := t + typewriterBlink
+		if end-next < fade {
+			next = end
+		}
+
+		add(t, next, total, cursor)
 		cursor = !cursor
+
+		if next >= end {
+			break
+		}
 	}
 
 	return steps
 }
 
-// typewriterEvents are the hook typed letter by letter at the place and scale of the still hook (selectionOf). Every
-// line always holds all its letters and two cursors — a hidden one before it (it keeps the line centered) and one
-// after the typed letters (shown on the line typed last while the cursor is on) — so a letter never moves as the
-// rest is typed: the letters not typed yet are there, transparent (\alpha&HFF&).
-func typewriterEvents(h *ExplicitHook, words []string, lines [][2]int, style *Style) string {
-	sel := selectionOf(words, lines, style)
+// typewriterEvents are the hook typed letter by letter at the place and scale of the selection (selectionOf of the
+// lines with their cursors: cursorWords). Every line always holds all its letters and two cursors — a hidden one
+// before it (it keeps the line centered) and one after the typed letters (shown on the line typed last while the
+// cursor is on) — so a letter never moves as the rest is typed: the letters not typed yet are there, transparent
+// (\alpha&HFF&); libass never wraps them (\q2).
+func typewriterEvents(h *ExplicitHook, words []string, lines [][2]int, sel *selection, style *Style) string {
 	runes := make([][]rune, 0, len(lines))
 	total := 0
 
@@ -140,9 +155,9 @@ func typewriterEvents(h *ExplicitHook, words []string, lines [][2]int, style *St
 		total += len(r)
 	}
 
-	head := `{\an5` + placeTags(sel.center, sel.center, 0) + scaleTags(float64(sel.scale))
+	head := `{\an5\q2` + placeTags(sel.center, sel.center, 0) + scaleTags(float64(sel.scale))
 	fade := min(style.Hook.Fade, int((h.End-h.Start)*millisPerSecond)/2)
-	steps := typewriterSteps(h.Start, h.End, total)
+	steps := typewriterSteps(h.Start, h.End, total, float64(fade)/millisPerSecond)
 
 	var b strings.Builder
 
@@ -158,6 +173,19 @@ func typewriterEvents(h *ExplicitHook, words []string, lines [][2]int, style *St
 	}
 
 	return b.String()
+}
+
+// cursorWords are the words of the hook with the two cursors of every line (one before its first word, one after its
+// last): the width the typewriter lines take.
+func cursorWords(words []string, lines [][2]int) []string {
+	out := append([]string{}, words...)
+
+	for _, line := range lines {
+		out[line[0]] = typewriterCursor + out[line[0]]
+		out[line[1]-1] += typewriterCursor
+	}
+
+	return out
 }
 
 // typedText is the text of the hook at a step: per line the hidden cursor, the typed letters, the cursor (shown on
