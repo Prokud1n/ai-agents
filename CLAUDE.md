@@ -59,7 +59,7 @@ make edit FILE=/путь/видео.mov [CAPTION=…] [OUT=./edits/x]  # Мон�
 | `cmd/transcribe` | `internal/transcribe.go` | ffmpeg + whisper + transcription; логи в stderr, JSON в stdout |
 | `cmd/roughcut` | `internal/roughcut.go` | ffmpeg + whisper + transcription + roughcut; логи в stderr, файлы в `-out` |
 | `cmd/subtitles` | `internal/subtitles.go` | ffmpeg + subtitles (ASS через libass, шрифты `assets/fonts`); логи в stderr; код выхода 2 — подмена шрифта |
-| `cmd/reel` (`make reel`) | `internal/reel.go: reelOptions` + `internal/reel_<команда>.go: DeclareReel<Команда>Options` | `reel <команда>`: `transcribe` (`reel_transcribe.go`) — ffmpeg + whisper + transcription + `reel.PrepareModule`; `validate` — без fx; `render`/`measure`/`retranscribe`/`frames` — заглушки W1.2/W1.3; логи в stderr, сводка в stdout; коды выхода: 1 — cut.json невалиден, 2 — командная строка, 3 — сбой |
+| `cmd/reel` (`make reel`) | `internal/reel.go: reelOptions` + `internal/reel_<команда>.go: DeclareReel<Команда>Options` | `reel <команда>`: `transcribe` (`reel_transcribe.go`) — ffmpeg + whisper + transcription + `reel.PrepareModule`; `validate` — без fx; `render` (`reel_render.go`) — ffmpeg + subtitles + `reel.RenderModule` (`config.ParseReelRender`); `measure`/`retranscribe`/`frames` — заглушки W1.3; логи в stderr, сводка в stdout; коды выхода: 1 — cut.json невалиден, 2 — командная строка, 3 — сбой |
 | `cmd/media-worker` (сервис `media-worker`) | `internal/mediaworker.go: DeclareMediaWorkerOptions` | redis + s3 + media + ffmpeg + whisper + transcription + roughcut + subtitles + editjob + mediaworker; **без** gateway, anthropic, postgres (проверяет `TestMediaWorkerHasNoAppSecrets`); `media-worker healthcheck` — свежесть heartbeat-файла |
 | `cmd/edit-local` (`make edit`) | `internal/editlocal.go: DeclareEditLocalOptions` | то же, что `agent-run`, + redis + s3 + media + editjob + editlocal (`editor.Executor` с моделью, «Техничка» — в лог); **без** gateway, tasks, teamchat и HTTP (`TestEditLocalHasNoTelegram`); логи в stderr, сводка в stdout |
 | `cmd/migrate` | вне fx (`internal/migrator`) | — |
@@ -657,6 +657,7 @@ validate → render → measure/retranscribe/frames, отчёт `edits/<slug>/re
 Агенты общаются только файлами каталога прогона `edits/<slug>/` (в `.gitignore`); подпись и правки тренера — данные в
 `edits/<slug>/requests.md` (агентам передаётся путь, не текст). Формат `cut.json` (в т. ч. `subtitles[].part`
 teaser/main) — общий с `reel validate` (W1.0): меняя одно, меняй другое.
+
 ### Workflow Монтажёра (W1)
 
 Прототип рядом с продуктовым конвейером (`agents/editor`, `editplan`, `editor`, `mediaworker`, `make edit` не
@@ -678,6 +679,35 @@ transcript.json сразу → luma; существующий transcript.json н
 `internal/reel_<команда>.go` с `DeclareReel<Команда>Options` из `reelOptions(...)` и только нужных модулей (свой
 `reel.…Module` в своём файле), `main.go` не меняется.
 `roughcut.LevelStats`/`SpeechThreshold`/`HasLevelContrast` экспортированы для `levels.json` (поведение склейки то же).
+`reel render` (W1.2, `internal/reel`: `Renderer` в `render.go`, раскладка `layout.go`, тайминг `texts.go`, кадр
+`framing.go`) — решений о содержании нет: `Validate` (ошибки — `InvalidCutError`, код 1) → probe (`roughcut.TargetFrameRate`)
+→ куски в порядке рилс (тизер первым) режет `roughcut.CutSpan` (тот же `buildIntervals` с `cutGrid`, что у склейки: начало
+у звука первого слова не в звуке вырезанного перед ним, хвост до `removedBorder` следующего, паузы > `reel.PauseLimit` 0,3 с
+— `cutGrid.pause`; без контраста — поля 0,12/0,18; `SnapToFrames`); куски подряд по исходнику (`B.from` = `A.to`+1) —
+один `CutSpan` и делятся в середине паузы между ними (`splitRun`) → parts/joints (`teaser`/`cut`/`pause`)/words по
+кадровой сетке; у слова ещё `heard` — начало звука (`roughcut.Onsets.Start` = `speechStart` не раньше конца прошлого
+слова и начала части; без контраста — Whisper), `timeline.words` — по Whisper. Субтитр: от звука первого слова (в своей
+part) до звука следующего, если пауза ≤ 0,5 с, иначе конец последнего + 0,3 с, ≥ 0,6 с, не в следующий, у тизера — не
+за тизер; начатый под хуком — с конца хука, целиком под ним — не рисуется (`under_hook`: `shifted`/`hidden` в
+`timeline.subtitles`, warn); хук — с начала основной части на `HookDuration` (конец на сетке); заголовок — от звука `at`
+до конца `until`/рилс, начало под хуком → конец хука. Рендер — `subtitles.BurnExplicit` (`ExplicitDocument`: стиль
+тренера `DefaultStyle`, `SUBTITLES_STYLE_FILE` игнорируется с warn; тексты как есть — без `fixOrthography`/`censor`/
+группировки, экранирование `escapeText`, `\q2`; субтитры `Main` с `\fscx` для длинной строки, `\fad` — каждой при
+`subtitle_reveal: words`, иначе после зазора; заголовок — `Section`, `\an8` в `titlePlaceOf`: above — низ на
+`section.margin + size`, верх не выше низа верхней строки + `hook.gap`, не влез — одновременные субтитры опускаются
+(`MarginV`, зазор стиля); below — под фактическим числом строк одновременных субтитров + `hook.gap`; хук —
+`selectEventsOf` со сдвигом `selectTimes.offset` или статично в конечной позиции анимации; `topbarEvents`, невалидный
+текст — warn) поверх `ffmpeg.Cut` с `Framing` (`FrameSpan`: масштаб части 1,0–1,6, на время хука — `hook.zoom` вместо
+него, смена масштаба в конце хука переносится на стык ближе `reel.HookZoomSnap` 0,3 с, иначе при другом зуме — warn
+«посреди фразы»; окно — `zoomWindow`; масштабы округляются до 0,05 — своя копия crop+scale на каждый, `overlay` с
+`enable`; ч/б тизера — `hue=s=0` после grade), `Grade{Warmth: 2}` без тени и кривой, denoise, `LoudnessTarget` −15
+(`reel.RenderLoudness`). `ffmpeg.groupSegments` не объединяет кусок, идущий в исходнике назад (тизер с конца,
+перестановка), с предыдущим: свой вход, `mergeGroups` такие стыки не сливает (входов больше лимита памяти —
+`ffmpeg.CutInputs`, warn с числами). Старый `timeline.json` удаляется до рендера, новый пишется после `reel.mp4`;
+громкость — замер готового файла. `cut.json` не читается — код 3, не разбирается — код 1. Проверка —
+`reel.TestRenderWithFFmpeg` (синтетика: порядок частей по яркости, ч/б тизер, зум, текст в верхней трети, −15 ± 0,5,
+кадры = длина, субтитр под хуком), `TestBuildLayout*`, `TestSubtitleTimes`, `TestUnderHook`, `TestHookZoomOf`,
+`subtitles.TestExplicitTitlePlaces`/`TestExplicitEscaping`, `ffmpeg.TestFramingGraph`, `roughcut.TestCutSpan`/`TestOnsets`.
 
 ### База знаний
 

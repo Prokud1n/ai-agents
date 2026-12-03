@@ -66,13 +66,26 @@ type TimelineWord struct {
 	Part      int     `json:"part"`
 }
 
-// TimelineSubtitle is when a subtitle of cut.json (Index) is shown.
+// TimelineSubtitle is when a subtitle of cut.json (Index) is shown: from the sound of its first word. UnderHook says
+// what the hook did to it (empty: nothing): "shifted" — it started under the hook and is shown from the hook's end,
+// "hidden" — it is wholly under the hook and not shown (its times are where it would be).
 type TimelineSubtitle struct {
-	Index     int     `json:"index"`
-	Text      string  `json:"text"`
-	ReelStart float64 `json:"reel_start"`
-	ReelEnd   float64 `json:"reel_end"`
+	Index     int       `json:"index"`
+	Text      string    `json:"text"`
+	ReelStart float64   `json:"reel_start"`
+	ReelEnd   float64   `json:"reel_end"`
+	UnderHook UnderHook `json:"under_hook,omitempty"`
 }
+
+// UnderHook is what the hook did to a subtitle.
+type UnderHook string
+
+const (
+	// ShiftedUnderHook: the subtitle started under the hook and is shown from its end.
+	ShiftedUnderHook UnderHook = "shifted"
+	// HiddenUnderHook: the subtitle is wholly under the hook and is not shown.
+	HiddenUnderHook UnderHook = "hidden"
+)
 
 // TimelineTitle is when a title of cut.json (Index) is shown.
 type TimelineTitle struct {

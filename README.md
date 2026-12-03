@@ -874,6 +874,7 @@ CRITICAL, затем HIGH; таблица кругов — длина, верд�
 make reel ARGS="help"                                                   # список команд
 make reel ARGS="transcribe -in edits/clip/src.mov -out edits/clip"     # transcript.json, levels.json, source.json
 make reel ARGS="validate -cut edits/clip/v1/cut.json"                  # проверка решения агента; ошибки — код 1
+make reel ARGS="render -cut edits/clip/v1/cut.json -out edits/clip/v1" # рилс по cut.json: reel.mp4 и timeline.json
 ```
 
 `transcribe` не перезаписывает готовый `transcript.json` (id слов общие для всех кругов): без `-force` досчитывает
@@ -881,7 +882,12 @@ make reel ARGS="validate -cut edits/clip/v1/cut.json"                  # про�
 Коды выхода: 0 — успех, 1 — `cut.json` невалиден, 2 — ошибка командной строки, 3 — сбой команды (нет файлов,
 ffmpeg, Whisper).
 
-`render`, `measure`, `retranscribe` и `frames` пока отвечают «not implemented yet» (задачи W1.2/W1.3).
+`render` (W1.2) исполняет `cut.json` точно: тизер и куски в порядке рилс, границы кусков и сжатие пауз внутри них —
+по уровню звука (`levels.json`), зумы кусков и хука, ч/б тизер, нейтральный цвет, −15 LUFS, субтитры, заголовки, хук и
+верхняя строка стиля тренера (`REELS_TOPBAR_LEFT`/`_RIGHT`, по умолчанию её тексты); тексты — как написаны в
+`cut.json`. Пишет `reel.mp4` и `timeline.json` (где в рилс каждая часть, стык, слово и текст); в stdout — сводка.
+Пословное проявление субтитров, печать хука и линии скорости — пока нет (W1.5): фраза целиком с проявлением, хук
+статично. `measure`, `retranscribe` и `frames` пока отвечают «not implemented yet» (W1.3).
 
 ## Разработка
 

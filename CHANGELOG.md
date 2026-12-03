@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `reel render -cut CUT -out VDIR` (W1.2): the reel exactly as `cut.json` says — the teaser (black and white) and the
+  segments in the order of the reel (a reordered segment too; neighbours in the source are cut as one speech), the
+  edges of every piece and its pauses (longer than 0.3 s heard, compressed to a breath) placed by the sound level as the
+  rough cut places them, the zoom of every piece and of the hook (its end moved to a joint within 0.3 s), a neutral
+  colour (warmth only), −15 LUFS with the true peak under −1 dBTP; the subtitles and headings from the sound of their
+  first word (a subtitle under the hook starts at its end or is not shown: `under_hook` in timeline.json), headings
+  above or below the subtitles clear of the top line and of them, the hook (the select animation; typewriter and the
+  speed lines come in W1.5) and the top line in the trainer's style, the texts as written. Writes `reel.mp4` and `timeline.json`
+  (the parts, joints, words, subtitles, titles, hook and the measured loudness); an invalid cut is listed as by
+  `validate` (exit code 1).
 - Editor workflow prototype on Claude Code agents (W1.4): `/reel <video> [caption]` and `/reel-fix <slug> <revision>`
   (`.claude/commands/`) run up to 3 (fix: 2) rounds of the `reel-editor` subagent (writes `vN/brief.md` and
   `vN/cut.json`, validates it with `reel validate`), `reel render`, `reel measure`/`retranscribe`/`frames` and the

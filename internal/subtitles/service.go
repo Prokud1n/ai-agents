@@ -100,35 +100,9 @@ func (s *Service) BurnSubtitles(ctx context.Context, data *BurnSubtitlesData) (*
 	create.joints = cutJoints(data.Cut)
 	ass, cues := buildDocument(&create, &style)
 
-	dir, err := os.MkdirTemp("", tempDirPattern)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create temp dir: %w", err)
-	}
-
-	defer func() {
-		if err := os.RemoveAll(dir); err != nil {
-			s.log.ErrorContext(ctx, "subtitles: failed to remove temp dir", "error", err, "dir", dir)
-		}
-	}()
-
-	if err := os.WriteFile(filepath.Join(dir, assName), []byte(ass), fileMode); err != nil {
-		return nil, fmt.Errorf("failed to write subtitles: %w", err)
-	}
-
-	if err := copyFonts(s.fontsDir, filepath.Join(dir, fontsName)); err != nil {
-		return nil, err
-	}
-
-	fit := data.Fit
-	if fit == "" {
-		fit = ffmpeg.PadFitMode
-	}
-
-	report, err := s.render(ctx, data.OutputPath, &ffmpeg.BurnSubtitlesData{
-		Input: data.VideoPath, Dir: dir,
-		SubtitlesName: assName, FontsName: fontsName,
-		Width: FrameWidth, Height: FrameHeight, Fit: fit, Shade: shade(&style), Cut: data.Cut,
-		ToneMap: data.ToneMap,
+	report, err := s.burn(ctx, &burnJob{
+		ass: ass, video: data.VideoPath, output: data.OutputPath, fit: data.Fit, shade: shade(&style), cut: data.Cut,
+		toneMap: data.ToneMap,
 	})
 	if err != nil {
 		return nil, err
@@ -141,6 +115,51 @@ func (s *Service) BurnSubtitles(ctx context.Context, data *BurnSubtitlesData) (*
 	s.logResult(ctx, result)
 
 	return result, nil
+}
+
+// burnJob is a render of an ASS document onto a video (BurnSubtitles, BurnExplicit).
+type burnJob struct {
+	ass           string
+	video, output string
+	// fit empty: pad.
+	fit     ffmpeg.FitMode
+	shade   *ffmpeg.Shade
+	cut     *ffmpeg.Cut
+	toneMap bool
+}
+
+// burn writes the document and the fonts into a temporary directory and renders the video from there.
+func (s *Service) burn(ctx context.Context, job *burnJob) (*ffmpeg.BurnReport, error) {
+	dir, err := os.MkdirTemp("", tempDirPattern)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create temp dir: %w", err)
+	}
+
+	defer func() {
+		if err := os.RemoveAll(dir); err != nil {
+			s.log.ErrorContext(ctx, "subtitles: failed to remove temp dir", "error", err, "dir", dir)
+		}
+	}()
+
+	if err := os.WriteFile(filepath.Join(dir, assName), []byte(job.ass), fileMode); err != nil {
+		return nil, fmt.Errorf("failed to write subtitles: %w", err)
+	}
+
+	if err := copyFonts(s.fontsDir, filepath.Join(dir, fontsName)); err != nil {
+		return nil, err
+	}
+
+	fit := job.fit
+	if fit == "" {
+		fit = ffmpeg.PadFitMode
+	}
+
+	return s.render(ctx, job.output, &ffmpeg.BurnSubtitlesData{
+		Input: job.video, Dir: dir,
+		SubtitlesName: assName, FontsName: fontsName,
+		Width: FrameWidth, Height: FrameHeight, Fit: fit, Shade: job.shade, Cut: job.cut,
+		ToneMap: job.toneMap,
+	})
 }
 
 // render writes the video to a temporary file next to the output and renames it into place only after

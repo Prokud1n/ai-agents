@@ -23,3 +23,20 @@ type PrepareResult struct {
 	// Reused: transcript.json was there and kept (Whisper not called), only the missing files were made.
 	Reused bool
 }
+
+// RenderData is the input of Renderer.Render.
+type RenderData struct {
+	// Cut is cut.json of a round (edits/<slug>/vN/cut.json).
+	Cut string
+	// Out is the round directory reel.mp4 and timeline.json are written to; its parent is the source directory.
+	Out string
+}
+
+// RenderResult is what Renderer.Render made.
+type RenderResult struct {
+	Timeline *Timeline
+	// Files are reel.mp4 and timeline.json.
+	Files []string
+	// FontFallbacks are the fonts of the style libass replaced (the reel is rendered, not in the brand fonts).
+	FontFallbacks []string
+}

@@ -1,0 +1,368 @@
+package reel
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/Prokud1n/ai-agents/internal/config"
+	"github.com/Prokud1n/ai-agents/internal/editjob"
+	"github.com/Prokud1n/ai-agents/internal/providers/ffmpeg"
+	"github.com/Prokud1n/ai-agents/internal/roughcut"
+	"github.com/Prokud1n/ai-agents/internal/subtitles"
+)
+
+// The sound and the colour of reel render: the mechanics, the same for every cut.
+const (
+	// RenderLoudness is the loudness of the reel, LUFS (the trainer's reels are about -15).
+	RenderLoudness = -15.0
+	// renderTruePeak the limiter keeps the peaks at; the encoded file is brought under -1 dBTP (ffmpeg.capFilePeak).
+	renderTruePeak = -2.0
+	// renderLoudnessRange the one-pass loudnorm leaves (a transcript without the measured loudness).
+	renderLoudnessRange = 11.0
+	// quietestSource: a source quieter than this (LUFS) is noise: its level is kept.
+	quietestSource = -50.0
+	// renderWarmth of the chroma, as the trainer's style (±2); no exposure curve, no shadow of the top.
+	renderWarmth = 2
+)
+
+var (
+	// ErrNoSourceStream: the source has no sound or no picture.
+	ErrNoSourceStream = errors.New("the source needs a video and an audio stream")
+	// ErrNoFrameRate: the frame rate of the source is unknown.
+	ErrNoFrameRate = errors.New("the frame rate of the source is unknown")
+)
+
+// InvalidCutError is a cut.json that does not pass Validate: Errors are all its errors (*FieldError).
+type InvalidCutError struct {
+	Errors []error
+}
+
+func (e *InvalidCutError) Error() string {
+	return fmt.Sprintf("cut.json is invalid: %d errors", len(e.Errors))
+}
+
+type sourceProber interface {
+	Probe(ctx context.Context, path string) (ffmpeg.MediaInfo, error)
+}
+
+type explicitBurner interface {
+	BurnExplicit(ctx context.Context, data *subtitles.ExplicitData) (*subtitles.BurnResult, error)
+}
+
+// Renderer makes the reel of a cut exactly (reel render): the parts of the source by the sound, the texts and the
+// framing as cut.json says, the colour and the loudness of the render.
+type Renderer struct {
+	media  sourceProber
+	burner explicitBurner
+	topbar *config.Reel
+	// styleFile is SUBTITLES_STYLE_FILE: render draws the trainer's style whatever it says (a warning).
+	styleFile string
+	log       *slog.Logger
+}
+
+func NewRenderer(
+	media sourceProber,
+	burner explicitBurner,
+	topbar *config.Reel,
+	subs *config.Subtitles,
+	log *slog.Logger,
+) *Renderer {
+	return &Renderer{media: media, burner: burner, topbar: topbar, styleFile: subs.StyleFile, log: log}
+}
+
+// sourceFiles are the files of the source directory a render reads.
+type sourceFiles struct {
+	transcript *Transcript
+	levels     *Levels
+	source     string
+}
+
+// Render renders data.Cut into data.Out (the round directory; its parent is the source directory): reel.mp4 (through a
+// temporary file in it) and timeline.json. An invalid cut is *InvalidCutError, before anything is rendered.
+func (r *Renderer) Render(ctx context.Context, data *RenderData) (*RenderResult, error) {
+	if data.Cut == "" || data.Out == "" {
+		return nil, fmt.Errorf("failed to render: %w", ErrEmptyArgument)
+	}
+
+	files, err := readSourceDir(filepath.Dir(filepath.Clean(data.Out)))
+	if err != nil {
+		return nil, err
+	}
+
+	cut, err := LoadCut(data.Cut)
+
+	// A file that cannot be read is a failure of the run (exit code 3), one that cannot be parsed an invalid cut.
+	var pathErr *fs.PathError
+
+	switch {
+	case errors.As(err, &pathErr):
+		return nil, err
+	case err != nil:
+		return nil, &InvalidCutError{Errors: []error{err}}
+	}
+
+	if errs := Validate(cut, files.transcript); len(errs) > 0 {
+		return nil, &InvalidCutError{Errors: errs}
+	}
+
+	info, err := r.media.Probe(ctx, files.source)
+	if err != nil {
+		return nil, fmt.Errorf("failed to probe the source: %w", err)
+	}
+
+	rate := roughcut.TargetFrameRate(&info)
+
+	switch {
+	case !info.HasAudio || !info.HasVideo:
+		return nil, fmt.Errorf("failed to render %s: %w", files.source, ErrNoSourceStream)
+	case rate.Float() <= 0:
+		return nil, fmt.Errorf("failed to render %s: %w", files.source, ErrNoFrameRate)
+	}
+
+	plan, err := planReel(cut, files, roughcut.SourceDuration(&info), rate.Float())
+	if err != nil {
+		return nil, err
+	}
+
+	r.warn(ctx, cut, plan)
+	r.warnInputs(ctx, plan, &info, rate)
+
+	if err := prepareOut(data.Out); err != nil {
+		return nil, err
+	}
+
+	return r.render(ctx, &renderJob{cut: cut, files: files, info: &info, rate: rate, plan: plan, out: data.Out})
+}
+
+// prepareOut creates the round directory and removes timeline.json of an earlier render: it must not stay next to a
+// reel it was not made with (it is written after the reel, so a failed render leaves none).
+func prepareOut(dir string) error {
+	if err := os.MkdirAll(dir, DirMode); err != nil {
+		return fmt.Errorf("failed to create %s: %w", dir, err)
+	}
+
+	if err := os.Remove(filepath.Join(dir, TimelineFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("failed to remove the old %s: %w", TimelineFile, err)
+	}
+
+	return nil
+}
+
+// readSourceDir reads transcript.json and levels.json and finds the source.
+func readSourceDir(dir string) (*sourceFiles, error) {
+	transcript, err := Load[Transcript](filepath.Join(dir, TranscriptFile))
+	if err != nil {
+		return nil, err
+	}
+
+	levels, err := Load[Levels](filepath.Join(dir, LevelsFile))
+	if err != nil {
+		return nil, err
+	}
+
+	source, err := FindSource(dir)
+	if err != nil {
+		return nil, err
+	}
+
+	return &sourceFiles{transcript: transcript, levels: levels, source: source}, nil
+}
+
+// reelPlan is the reel of a cut before the render: its layout and the times of its texts.
+type reelPlan struct {
+	layout    *reelLayout
+	subtitles []TimelineSubtitle
+	titles    []TimelineTitle
+	hook      *TimelineHook
+	hookZoom  hookZoom
+	framing   []ffmpeg.FrameSpan
+}
+
+// planReel lays the cut out and times its texts.
+func planReel(cut *Cut, files *sourceFiles, duration, rate float64) (*reelPlan, error) {
+	layout, err := buildLayout(&layoutData{
+		cut: cut, transcript: files.transcript, levels: files.levels.FFmpeg(), duration: duration, rate: rate,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	hook := hookTime(cut, files.transcript, layout, rate)
+	hz := hookZoomOf(layout.parts, hook, cut.Opening.Hook.Zoom)
+
+	return &reelPlan{
+		layout:    layout,
+		subtitles: subtitleTimes(cut, files.transcript, layout, hook),
+		titles:    titleTimes(cut, files.transcript, layout, hook.ReelEnd),
+		hook:      hook,
+		hookZoom:  hz,
+		framing:   framingSpans(layout.parts, hz),
+	}, nil
+}
+
+// renderJob is one render.
+type renderJob struct {
+	cut   *Cut
+	files *sourceFiles
+	info  *ffmpeg.MediaInfo
+	rate  ffmpeg.Rational
+	plan  *reelPlan
+	out   string
+}
+
+// render burns the reel and writes timeline.json.
+func (r *Renderer) render(ctx context.Context, job *renderJob) (*RenderResult, error) {
+	burned, err := r.burner.BurnExplicit(ctx, explicitData(job, r.topbar))
+	if err != nil {
+		return nil, fmt.Errorf("failed to render the reel: %w", err)
+	}
+
+	l := job.plan.layout
+	timeline := &Timeline{
+		Duration: roundTime(l.duration), FPS: job.rate.String(), Parts: l.parts, Joints: l.joints, Words: l.words,
+		Subtitles: job.plan.subtitles, Titles: job.plan.titles, Hook: job.plan.hook,
+	}
+
+	if burned.Sound != nil && burned.Sound.Output != nil {
+		timeline.Loudness = &TimelineLoudness{
+			Integrated: burned.Sound.Output.Integrated, TruePeak: burned.Sound.Output.TruePeak,
+		}
+	}
+
+	if burned.Sound != nil && burned.Sound.FitError != nil {
+		r.log.WarnContext(ctx, "reel: the loudness was not fitted to the cut", "error", burned.Sound.FitError)
+	}
+
+	path := filepath.Join(job.out, TimelineFile)
+	if err := Save(path, timeline); err != nil {
+		return nil, err
+	}
+
+	r.log.InfoContext(ctx, "reel: rendered", "duration", timeline.Duration, "parts", len(l.parts),
+		"joints", len(l.joints), "subtitles", len(timeline.Subtitles), "titles", len(timeline.Titles))
+
+	return &RenderResult{
+		Timeline: timeline, Files: []string{filepath.Join(job.out, ReelFile), path},
+		FontFallbacks: burned.FontFallbacks,
+	}, nil
+}
+
+// explicitData is what the subtitles render draws: the cut of the source with its framing, colour and sound, and the
+// texts at their times.
+func explicitData(job *renderJob, topbar *config.Reel) *subtitles.ExplicitData {
+	p := job.plan
+	opts := ffmpeg.RenderOptions{
+		Fade: roughcut.JunctionFade, FrameRate: job.rate, Offset: roughcut.AudioOffset(job.info), Source: job.info.Frame(),
+		Denoise: &ffmpeg.Denoise{NoiseFloor: ffmpeg.NoiseFloorFor(job.files.transcript.Loudness)},
+	}
+
+	if measured := job.files.transcript.Loudness; measured == nil || measured.Integrated >= quietestSource {
+		opts.Loudness = &ffmpeg.LoudnessTarget{
+			Integrated: RenderLoudness, TruePeak: renderTruePeak, Range: renderLoudnessRange, Measured: measured,
+		}
+	}
+
+	data := &subtitles.ExplicitData{
+		VideoPath: job.files.source, OutputPath: filepath.Join(job.out, ReelFile),
+		Cut: &ffmpeg.Cut{
+			Segments: p.layout.segments, Options: opts, Grade: &ffmpeg.Grade{Warmth: renderWarmth}, Framing: p.framing,
+		},
+		ToneMap: job.info.HDR(), Duration: p.layout.duration,
+		FadeEvery:  job.cut.SubtitleReveal != PhraseSubtitleReveal,
+		TopbarLeft: topbar.TopbarLeft, TopbarRight: topbar.TopbarRight,
+		Hook: &subtitles.ExplicitHook{
+			Lines: p.hook.Lines, Start: p.hook.ReelStart, End: p.hook.ReelEnd,
+			Select: job.cut.Opening.Hook.Animation == SelectBoxHookAnimation,
+		},
+	}
+
+	for _, s := range p.subtitles {
+		if s.UnderHook != HiddenUnderHook {
+			data.Subtitles = append(data.Subtitles, subtitles.ExplicitSubtitle{Text: s.Text, Start: s.ReelStart, End: s.ReelEnd})
+		}
+	}
+
+	for i, t := range p.titles {
+		data.Titles = append(data.Titles, subtitles.ExplicitTitle{
+			Text: t.Text, Start: t.ReelStart, End: t.ReelEnd, Below: job.cut.Titles[i].Place == BelowTitlePlace,
+		})
+	}
+
+	return data
+}
+
+// warn logs what the render does not draw yet (W1.5), what it changed of the decision (the texts under the hook, the
+// zoom of the hook in the middle of the speech) and what of the configuration it does not use.
+func (r *Renderer) warn(ctx context.Context, cut *Cut, p *reelPlan) {
+	h := cut.Opening.Hook
+
+	if h.SpeedLines {
+		r.log.WarnContext(ctx, "reel: speed_lines are not drawn yet (W1.5)")
+	}
+
+	if h.Animation == TypewriterHookAnimation {
+		r.log.WarnContext(ctx, "reel: the typewriter hook is drawn still with a fade for now (W1.5)")
+	}
+
+	if cut.SubtitleReveal != PhraseSubtitleReveal {
+		r.log.WarnContext(ctx, "reel: subtitle_reveal words is drawn as whole lines fading in for now (W1.5)")
+	}
+
+	if p.hookZoom.midPhrase {
+		r.log.WarnContext(ctx, "reel: the zoom of the hook changes in the middle of the speech: no joint near the end "+
+			"of the hook", "hook_end", p.hook.ReelEnd, "hook_zoom", h.Zoom)
+	}
+
+	for _, s := range p.subtitles {
+		if s.UnderHook != "" {
+			r.log.WarnContext(ctx, "reel: a subtitle is under the hook", "index", s.Index, "under_hook", s.UnderHook,
+				"text", strings.ReplaceAll(s.Text, LineBreak, " "))
+		}
+	}
+
+	for _, t := range p.titles {
+		if t.ReelEnd <= t.ReelStart {
+			r.log.WarnContext(ctx, "reel: a title ends before the hook does and is not shown", "index", t.Index)
+		}
+	}
+
+	r.warnConfig(ctx)
+}
+
+// warnConfig logs a top line that is not drawn and the style file render does not read.
+func (r *Renderer) warnConfig(ctx context.Context) {
+	if r.styleFile != "" {
+		r.log.WarnContext(ctx, "reel: SUBTITLES_STYLE_FILE is ignored, render draws the trainer's style",
+			"file", r.styleFile)
+	}
+
+	if !subtitles.DefaultStyle().Topbar.Enabled {
+		r.log.WarnContext(ctx, "reel: the style has no top line")
+
+		return
+	}
+
+	for name, text := range map[string]string{"REELS_TOPBAR_LEFT": r.topbar.TopbarLeft, "REELS_TOPBAR_RIGHT": r.topbar.TopbarRight} {
+		if err := editjob.CheckTopbar(text); err != nil {
+			r.log.WarnContext(ctx, "reel: a text of the top line is invalid and not drawn", "variable", name, "error", err)
+		}
+	}
+}
+
+// warnInputs logs a cut that decodes more inputs than the memory budget holds (segments that go back in the source
+// get inputs of their own).
+func (r *Renderer) warnInputs(ctx context.Context, p *reelPlan, info *ffmpeg.MediaInfo, rate ffmpeg.Rational) {
+	inputs, limit := ffmpeg.CutInputs(p.layout.segments, ffmpeg.RenderOptions{
+		FrameRate: rate, Offset: roughcut.AudioOffset(info), Source: info.Frame(),
+	})
+	if inputs > limit {
+		r.log.WarnContext(ctx, "reel: more inputs than the memory budget of the decoders holds", "inputs", inputs,
+			"limit", limit, "width", info.Width, "height", info.Height, "pixel_format", info.PixelFormat)
+	}
+}
