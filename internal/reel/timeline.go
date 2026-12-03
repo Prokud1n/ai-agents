@@ -111,13 +111,15 @@ type TimelineLoudness struct {
 
 // Measure is measure.json (W1.3): what the reel sounds and looks like, measured on reel.mp4.
 type Measure struct {
-	Duration  float64           `json:"duration"`
-	Loudness  *MeasureLoudness  `json:"loudness,omitempty"`
-	Pauses    []MeasurePause    `json:"pauses"`
-	Joints    []MeasureJoint    `json:"joints"`
-	Subtitles []MeasureSubtitle `json:"subtitles"`
-	Titles    []MeasureTitle    `json:"titles"`
-	Luma      *Luma             `json:"luma,omitempty"`
+	Duration float64 `json:"duration"`
+	// ThresholdSource is where the threshold of speech of the joints and pauses came from.
+	ThresholdSource ThresholdSource   `json:"threshold_source"`
+	Loudness        *MeasureLoudness  `json:"loudness,omitempty"`
+	Pauses          []MeasurePause    `json:"pauses"`
+	Joints          []MeasureJoint    `json:"joints"`
+	Subtitles       []MeasureSubtitle `json:"subtitles"`
+	Titles          []MeasureTitle    `json:"titles"`
+	Luma            *Luma             `json:"luma,omitempty"`
 }
 
 // MeasureLoudness is the loudness of the reel: LUFS, dBTP and the loudness range, LU.
@@ -142,21 +144,42 @@ type MeasureJoint struct {
 	DBAfter     float64   `json:"db_after"`
 	Threshold   float64   `json:"threshold"`
 	SpeechAtCut bool      `json:"speech_at_cut"`
+	// SameSource: the reel goes on where the source goes on (src_before = src_after): a change of the zoom between
+	// two neighbouring pieces, not a splice.
+	SameSource bool `json:"same_source,omitempty"`
 }
 
 // MeasureSubtitle: Lag is the start of the subtitle minus the start of the sound of its first word, Shown how long it
 // is shown, seconds.
 type MeasureSubtitle struct {
-	Index int     `json:"index"`
-	Lag   float64 `json:"lag"`
-	Shown float64 `json:"shown"`
+	Index int         `json:"index"`
+	Lag   float64     `json:"lag"`
+	Onset OnsetSource `json:"onset"`
+	Shown float64     `json:"shown"`
+	// UnderHook is timeline.json's: shifted — shown from the end of the hook (the lag is the hook's), hidden — not shown
+	// (no lag: onset none, lag and shown 0).
+	UnderHook UnderHook `json:"under_hook,omitempty"`
 }
 
-// MeasureTitle: Lag is the start of the title minus the start of its word At, seconds.
+// MeasureTitle: Lag is the start of the title minus the start of the sound of its word At, seconds.
 type MeasureTitle struct {
-	Index int     `json:"index"`
-	Lag   float64 `json:"lag"`
+	Index int         `json:"index"`
+	Lag   float64     `json:"lag"`
+	Onset OnsetSource `json:"onset"`
 }
+
+// OnsetSource is how the start of the sound of a word was found for a lag.
+type OnsetSource string
+
+const (
+	// SoundOnsetSource: by the levels of the reel (the rise of the sound near the word).
+	SoundOnsetSource OnsetSource = "sound"
+	// WhisperOnsetSource: the levels did not show it (speech goes on from the word before, no threshold): the start of
+	// the word by Whisper; such a lag is not evidence.
+	WhisperOnsetSource OnsetSource = "whisper"
+	// NoOnsetSource: the word is not in the reel (lag 0).
+	NoOnsetSource OnsetSource = "none"
+)
 
 // Retranscribe is retranscribe.json (W1.3): Whisper on the sound of reel.mp4 against the intended text (normalized:
 // lower case, no punctuation, ё → е).
@@ -176,11 +199,13 @@ const (
 	ChangedDiffKind DiffKind = "changed"
 )
 
-// RetranscribeDiff is a difference; NearJoint is the nearest joint within the reach of W1.3, nil if none.
+// RetranscribeDiff is a difference; NearJoint is the nearest joint within the reach of W1.3, nil if none. Number: a
+// number is on either side (numbers are compared as digits, so a changed number is a different number).
 type RetranscribeDiff struct {
 	ReelTime  float64  `json:"reel_time"`
 	NearJoint *float64 `json:"near_joint"`
 	Intended  string   `json:"intended"`
 	Heard     string   `json:"heard"`
 	Kind      DiffKind `json:"kind"`
+	Number    bool     `json:"number,omitempty"`
 }

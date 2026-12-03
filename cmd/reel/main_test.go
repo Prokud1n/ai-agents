@@ -15,16 +15,16 @@ import (
 )
 
 const (
-	usageHead      = "usage: reel <command>"
-	notImplemented = "not implemented yet"
-	flagCut        = "-cut"
-	flagDir        = "-dir"
-	flagIn         = "-in"
-	flagOut        = "-out"
-	flagHelp       = "-h"
-	testSource     = "src.mov"
-	testOut        = "edits/x"
-	testSourceDir  = "src"
+	usageHead     = "usage: reel <command>"
+	flagCut       = "-cut"
+	flagDir       = "-dir"
+	flagIn        = "-in"
+	flagOut       = "-out"
+	flagHelp      = "-h"
+	testSource    = "src.mov"
+	testOut       = "edits/x"
+	testSourceDir = "src"
+	missingDir    = "missing required flag: -dir"
 )
 
 var commandNames = []string{transcribeName, validateName, renderName, measureName, retranscribeName, framesName}
@@ -73,16 +73,20 @@ func TestRunDispatch(t *testing.T) {
 			stderr: []string{"usage: reel render", "missing required flag: -out"},
 		},
 		{
-			name: "measure is a stub", args: []string{measureName}, expectedCode: exitFailure,
-			stderr: []string{notImplemented},
+			name: "measure needs a round", args: []string{measureName}, expectedCode: exitUsage,
+			stderr: []string{"usage: " + measureUsage, missingDir},
 		},
 		{
-			name: "retranscribe is a stub", args: []string{retranscribeName}, expectedCode: exitFailure,
-			stderr: []string{notImplemented},
+			name: "retranscribe needs a round", args: []string{retranscribeName}, expectedCode: exitUsage,
+			stderr: []string{"usage: " + retranscribeUsage, missingDir},
 		},
 		{
-			name: "frames is a stub", args: []string{framesName}, expectedCode: exitFailure,
-			stderr: []string{notImplemented},
+			name: "frames needs a directory", args: []string{framesName}, expectedCode: exitUsage,
+			stderr: []string{"usage: " + framesUsage, missingDir},
+		},
+		{
+			name: "frames: a bad moment", args: []string{framesName, flagDir, testOut, flagAt, "1,x"}, expectedCode: exitUsage,
+			stderr: []string{"-at: bad moment"},
 		},
 	}
 

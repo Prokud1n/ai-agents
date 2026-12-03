@@ -32,6 +32,7 @@ make kb-ingest KB_PATH=./kb/brand KB_KIND=brand         # база знаний 
 make transcribe ARGS="-in video.mp4"                    # нужен ffmpeg и OPENAI_API_KEY
 make subtitles ARGS="-in video.mp4 -transcript result.json -out reel.mp4"  # субтитры; нужен ffmpeg с libass
 make reel ARGS="transcribe -in edits/x/src.mov -out edits/x"   # инструменты Монтажёра W1 (help — список команд)
+make reel ARGS="measure -dir edits/x/v1"                        # measure.json; так же retranscribe, frames [-at T,…]
 FFMPEG_TESTS_REQUIRED=1 go test -run TestBurnSubtitlesWithFFmpeg ./internal/subtitles/  # рендер субтитров
 INTEGRATION=1 go test -run TestIntegrationPipeline ./internal/mediaworker/  # конвейер Монтажёра на ffmpeg, без Redis/S3
 docker compose logs -f media-worker                     # шаги монтажа (step done) с секундами
@@ -59,7 +60,7 @@ make edit FILE=/путь/видео.mov [CAPTION=…] [OUT=./edits/x]  # Мон�
 | `cmd/transcribe` | `internal/transcribe.go` | ffmpeg + whisper + transcription; логи в stderr, JSON в stdout |
 | `cmd/roughcut` | `internal/roughcut.go` | ffmpeg + whisper + transcription + roughcut; логи в stderr, файлы в `-out` |
 | `cmd/subtitles` | `internal/subtitles.go` | ffmpeg + subtitles (ASS через libass, шрифты `assets/fonts`); логи в stderr; код выхода 2 — подмена шрифта |
-| `cmd/reel` (`make reel`) | `internal/reel.go: reelOptions` + `internal/reel_<команда>.go: DeclareReel<Команда>Options` | `reel <команда>`: `transcribe` (`reel_transcribe.go`) — ffmpeg + whisper + transcription + `reel.PrepareModule`; `validate` — без fx; `render` (`reel_render.go`) — ffmpeg + subtitles + `reel.RenderModule` (`config.ParseReelRender`); `measure`/`retranscribe`/`frames` — заглушки W1.3; логи в stderr, сводка в stdout; коды выхода: 1 — cut.json невалиден, 2 — командная строка, 3 — сбой |
+| `cmd/reel` (`make reel`) | `internal/reel.go: reelOptions` + `internal/reel_<команда>.go: DeclareReel<Команда>Options` | `reel <команда>`: `transcribe` (`reel_transcribe.go`) — ffmpeg + whisper + transcription + `reel.PrepareModule`; `validate` — без fx; `render` (`reel_render.go`) — ffmpeg + subtitles + `reel.RenderModule` (`config.ParseReelRender`); `measure`/`frames` (`reel_measure.go`, `reel_frames.go`) — ffmpeg + `reel.MeasureModule`/`FramesModule` (конфиг `ParseSubtitlesCommand`), `retranscribe` — как `transcribe` + `reel.RetranscribeModule`; логи в stderr, сводка в stdout; коды выхода: 1 — cut.json невалиден, 2 — командная строка, 3 — сбой |
 | `cmd/media-worker` (сервис `media-worker`) | `internal/mediaworker.go: DeclareMediaWorkerOptions` | redis + s3 + media + ffmpeg + whisper + transcription + roughcut + subtitles + editjob + mediaworker; **без** gateway, anthropic, postgres (проверяет `TestMediaWorkerHasNoAppSecrets`); `media-worker healthcheck` — свежесть heartbeat-файла |
 | `cmd/edit-local` (`make edit`) | `internal/editlocal.go: DeclareEditLocalOptions` | то же, что `agent-run`, + redis + s3 + media + editjob + editlocal (`editor.Executor` с моделью, «Техничка» — в лог); **без** gateway, tasks, teamchat и HTTP (`TestEditLocalHasNoTelegram`); логи в stderr, сводка в stdout |
 | `cmd/migrate` | вне fx (`internal/migrator`) | — |
@@ -708,6 +709,30 @@ part) до звука следующего, если пауза ≤ 0,5 с, ин
 `reel.TestRenderWithFFmpeg` (синтетика: порядок частей по яркости, ч/б тизер, зум, текст в верхней трети, −15 ± 0,5,
 кадры = длина, субтитр под хуком), `TestBuildLayout*`, `TestSubtitleTimes`, `TestUnderHook`, `TestHookZoomOf`,
 `subtitles.TestExplicitTitlePlaces`/`TestExplicitEscaping`, `ffmpeg.TestFramingGraph`, `roughcut.TestCutSpan`/`TestOnsets`.
+- reel measure/retranscribe/frames (W1.3) — данные контролёра, решений нет. `Measurer` (`measure.go`, чистые функции —
+  `levelscan.go`): `reel.SpeechThreshold` — порог `levels.json`, сдвинутый на громкость рилс − громкость исходника
+  (`transcript.json`), иначе по уровням рилс (`roughcut.LevelStats`), без контраста — `NoThreshold` (пауз нет,
+  `speech_at_cut` false, начало слова — по Whisper); источник — `threshold_source` (`source_shifted`/`reel`/`none`).
+  `FindPauses` — тишина > `MinPause` 0,25 с между первым и последним окном речи; щелчок ≤ 2 окон и всплеск, не
+  задевающий ни одного слова timeline ± `WordMargin` 50 мс (вдох), её не рвут; `JointLevels` — максимум окон
+  ±`JointReach` 30 мс; `SoundOnset` — подъём звука у начала слова ±`OnsetReach` 0,3 с, не раньше конца слова перед ним;
+  лаг субтитра — по `cut.subtitles[i].from` с его `part` (тизер повторяет слова), заголовка — по `at`; `onset`
+  `sound`/`whisper`/`none` — как найдено начало (лаг по Whisper — не доказательство); субтитр `under_hook: hidden` —
+  без лага (`none`), `shifted` — лаг от конца хука, поле переносится в measure; стык с `src_before` = `src_after`
+  (± 20 мс, `reel.SameSource`) — `same_source: true` (смена зума, не склейка; подпись кадра `zoom`); громкость —
+  `ffmpeg.Runner.MeasureLoudness`. `Retranscriber` (`retranscribe.go`, `align.go`, `numbers.go`): Whisper по reel.mp4
+  после чтения файлов; `Normalize` (строчные, ё→е, дефисы — пробелы, без пунктуации), `foldNumbers` (числительные
+  0–100 с родительным, составные «двадцать пять», порядковые 1–10, окончания после цифр «2-й» → цифры; `number: true`
+  у различия с числом), выравнивание — Левенштейн по токенам, замена стоит 2·(1 − сходство символов), `match` — доля
+  совпавших задуманных, `near_joint` ≤ 0,5 с. `Framer` (`frames.go`, `sheet.go`): `ffmpeg.Runner.Frame` — кадр RGB24
+  360×640, показанный в момент (`frameSeek`: начало кадра floor(t·fps) − ¼ кадра), pad, автоповорот, тонмаппинг HDR,
+  подпись drawtext шрифтом по имени (ffmpeg запускается в каталоге шрифтов, текст подписи — только
+  `[A-Za-z0-9 .,+#()-]`); лист собирается в Go — ≤ `MaxSheetFrames` 12 (2 строки по 6), страницы `<вид>-2.png`…;
+  стык — кадры t − 1/fps (`before`) и t (`after`); момент за концом — последний кадр с предупреждением и своим временем
+  в подписи; `-at` на круге с готовыми листами (есть `overview.png`) делает только `extra*.png`; без drawtext или
+  шрифта — без подписей с предупреждением. Проверка с ffmpeg — `TestMeasureWithFFmpeg`, `TestFramesOfRoundWithFFmpeg`,
+  `TestFramesCaptionsWithFFmpeg`, `TestFramesJointSidesWithFFmpeg`, `TestFramesOfSourceWithFFmpeg`,
+  `TestFramesOfRotatedSourceWithFFmpeg`, `ffmpeg.TestRunnerFrameAndLoudness`; без ключа — `TestRunRetranscribeWithoutKey`.
 
 ### База знаний
 

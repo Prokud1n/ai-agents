@@ -875,6 +875,10 @@ make reel ARGS="help"                                                   # спи
 make reel ARGS="transcribe -in edits/clip/src.mov -out edits/clip"     # transcript.json, levels.json, source.json
 make reel ARGS="validate -cut edits/clip/v1/cut.json"                  # проверка решения агента; ошибки — код 1
 make reel ARGS="render -cut edits/clip/v1/cut.json -out edits/clip/v1" # рилс по cut.json: reel.mp4 и timeline.json
+make reel ARGS="measure -dir edits/clip/v1"                            # measure.json: громкость, паузы, стыки, лаг текстов, свет
+make reel ARGS="retranscribe -dir edits/clip/v1"                       # retranscribe.json: Whisper по рилс против задуманного (платно)
+make reel ARGS="frames -dir edits/clip/v1 [-at 12.5,30]"               # листы кадров в v1/frames/ (joints, text, overview, extra)
+make reel ARGS="frames -dir edits/clip -at 12.5,40.2"                  # кадры исходника (нет timeline.json) → edits/clip/look/
 ```
 
 `transcribe` не перезаписывает готовый `transcript.json` (id слов общие для всех кругов): без `-force` досчитывает
@@ -887,7 +891,14 @@ ffmpeg, Whisper).
 верхняя строка стиля тренера (`REELS_TOPBAR_LEFT`/`_RIGHT`, по умолчанию её тексты); тексты — как написаны в
 `cut.json`. Пишет `reel.mp4` и `timeline.json` (где в рилс каждая часть, стык, слово и текст); в stdout — сводка.
 Пословное проявление субтитров, печать хука и линии скорости — пока нет (W1.5): фраза целиком с проявлением, хук
-статично. `measure`, `retranscribe` и `frames` пока отвечают «not implemented yet» (W1.3).
+статично.
+`measure`, `retranscribe` и `frames` (W1.3) — объективные данные для контролёра; читают `reel.mp4`, `timeline.json` и
+`cut.json` круга и `levels.json`/`transcript.json` из родительского каталога. Порог речи рилс в `measure` — порог
+исходника, сдвинутый на разницу громкости рилс и исходника (у рилс сжаты паузы, и его собственная статистика завышает
+порог); без них — по уровням рилс. `retranscribe` нужен `OPENAI_API_KEY`. `frames` подписывает кадры шрифтом из
+`assets/fonts` (`SUBTITLES_FONTS_DIR`); без drawtext в ffmpeg — кадры без подписей и предупреждение; пути листов — в stdout.
+На листе ≤ 12 кадров, дальше — страницы `joints-2.png`, `overview-2.png`…; `-at` на круге с готовыми листами делает
+только `extra*.png`. В `measure.json` у лагов `onset` — `sound` (по уровню) или `whisper` (звук не нашёлся).
 
 ## Разработка
 
