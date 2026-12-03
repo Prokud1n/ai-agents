@@ -89,13 +89,41 @@ func printMeasured(w io.Writer, r *reel.MeasureResult) error {
 			m.Loudness.Integrated, m.Loudness.TruePeak, m.Loudness.LRA)
 	}
 
-	summary += fmt.Sprintf("порог речи %.1f dBFS: %s\n", r.Threshold, r.ThresholdSource)
+	summary += fmt.Sprintf("порог речи %.1f dBFS: %s\n", r.Threshold, thresholdTexts[r.ThresholdSource])
+
+	bySound, lags := soundOnsets(m)
+	summary += fmt.Sprintf("лагов субтитров и заголовков по звуку: %d из %d (остальные — по Whisper, не доказательство)\n",
+		bySound, lags)
 
 	if _, err := io.WriteString(w, summary); err != nil {
 		return fmt.Errorf("failed to write summary: %w", err)
 	}
 
 	return nil
+}
+
+// thresholdTexts explain measure.json threshold_source.
+var thresholdTexts = map[reel.ThresholdSource]string{
+	reel.SourceShiftedThreshold: "порог исходника, сдвинутый на разницу громкости рилс и исходника",
+	reel.ReelThreshold:          "по уровням рилс (нет levels.json или громкости исходника)",
+	reel.NoThreshold:            "нет: в звуке не различить речь и тишину — пауз и речи на разрезах нет, лаги по Whisper",
+}
+
+// soundOnsets counts the lags whose onset was found by the sound, of all the lags.
+func soundOnsets(m *reel.Measure) (bySound, lags int) {
+	for _, s := range m.Subtitles {
+		if s.Onset == reel.SoundOnsetSource {
+			bySound++
+		}
+	}
+
+	for _, t := range m.Titles {
+		if t.Onset == reel.SoundOnsetSource {
+			bySound++
+		}
+	}
+
+	return bySound, len(m.Subtitles) + len(m.Titles)
 }
 
 func speechAtCuts(joints []reel.MeasureJoint) int {

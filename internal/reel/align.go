@@ -154,8 +154,10 @@ func backtrack(cost [][]float64, intended, heard []Token) []alignOp {
 	return ops
 }
 
-// Compare is retranscribe.json of the intended and heard tokens of a reel with its joints (reel times).
+// Compare is retranscribe.json of the intended and heard tokens of a reel with its joints (reel times). Numbers are
+// compared as digits (foldNumbers): «10» and «десять» are the same word.
 func Compare(intended, heard []Token, joints []float64) *Retranscribe {
+	intended, heard = foldNumbers(intended), foldNumbers(heard)
 	out := &Retranscribe{Intended: joinTokens(intended), Heard: joinTokens(heard), Diffs: []RetranscribeDiff{}}
 
 	matched := 0
@@ -178,7 +180,8 @@ func Compare(intended, heard []Token, joints []float64) *Retranscribe {
 			d = RetranscribeDiff{Kind: ExtraDiffKind, ReelTime: heard[op.h].Time, Heard: heard[op.h].Text}
 		}
 
-		d.ReelTime = roundTo(d.ReelTime, timePrecision)
+		d.ReelTime = roundTo(d.ReelTime, measurePrecision)
+		d.Number = isDigits(d.Intended) || isDigits(d.Heard)
 		d.NearJoint = NearJoint(joints, d.ReelTime, NearJointReach)
 		out.Diffs = append(out.Diffs, d)
 	}

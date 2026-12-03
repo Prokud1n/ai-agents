@@ -85,7 +85,8 @@ make reel ARGS="measure -dir VDIR"
 make reel ARGS="retranscribe -dir VDIR"
 make reel ARGS="frames -dir VDIR"
 ```
-Проверь файлы: `reel.mp4` (размер > 0), `timeline.json`, `measure.json`, `retranscribe.json`, `frames/*.png`.
+Проверь файлы: `reel.mp4` (размер > 0), `timeline.json`, `measure.json`, `retranscribe.json`, `frames/*.png`
+(листы `joints`, `text`, `overview` и их страницы `-2`, `-3`…; пути печатает `reel frames`).
 Ошибка программы — это не ошибка монтажёра: повтори команду один раз; снова ошибка — покажи человеку последние 20 строк
 (`tail -20 VDIR/render.log` или вывод команды) и остановись с отчётом по сделанным кругам.
 

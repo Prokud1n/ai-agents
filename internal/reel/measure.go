@@ -85,7 +85,8 @@ func (m *Measurer) Measure(ctx context.Context, dir string) (*MeasureResult, err
 	threshold, source := SpeechThreshold(files.levels, sourceLoudness, loudness, levels)
 
 	out := &Measure{
-		Duration: roundTo(duration, timePrecision),
+		Duration:        roundTo(duration, measurePrecision),
+		ThresholdSource: source,
 		Loudness: &MeasureLoudness{
 			Integrated: loudness.Integrated, TruePeak: loudness.TruePeak, LRA: loudness.Range,
 		},
@@ -95,7 +96,7 @@ func (m *Measurer) Measure(ctx context.Context, dir string) (*MeasureResult, err
 
 	scan := &soundScan{levels: levels, threshold: threshold, on: source != NoThreshold}
 	if scan.on {
-		out.Pauses = FindPauses(levels, threshold, MinPause)
+		out.Pauses = FindPauses(levels, threshold, MinPause, files.timeline.Words)
 	}
 
 	out.Joints = scan.joints(files.timeline.Joints)
@@ -183,17 +184,18 @@ func (s *soundScan) joints(joints []TimelineJoint) []MeasureJoint {
 	return out
 }
 
-// onset is the start of the sound of the word in the reel; its start by Whisper if the levels do not show it.
-func (s *soundScan) onset(w spokenWord) float64 {
+// onset is the start of the sound of the word in the reel and how it was found: its start by Whisper if the levels do
+// not show it.
+func (s *soundScan) onset(w spokenWord) (float64, OnsetSource) {
 	if !s.on {
-		return w.ReelStart
+		return w.ReelStart, WhisperOnsetSource
 	}
 
 	if at, ok := SoundOnset(s.levels, s.threshold, w.ReelStart, w.prevEnd, OnsetReach); ok {
-		return at
+		return at, SoundOnsetSource
 	}
 
-	return w.ReelStart
+	return w.ReelStart, WhisperOnsetSource
 }
 
 func (s *soundScan) subtitles(t *Timeline, cut *Cut) []MeasureSubtitle {
@@ -201,9 +203,11 @@ func (s *soundScan) subtitles(t *Timeline, cut *Cut) []MeasureSubtitle {
 	out := make([]MeasureSubtitle, 0, len(t.Subtitles))
 
 	for _, sub := range t.Subtitles {
-		m := MeasureSubtitle{Index: sub.Index, Shown: roundTo(sub.ReelEnd-sub.ReelStart, timePrecision)}
+		m := MeasureSubtitle{
+			Index: sub.Index, Onset: NoOnsetSource, Shown: roundTo(sub.ReelEnd-sub.ReelStart, measurePrecision),
+		}
 		if c, ok := element(cut.Subtitles, sub.Index); ok {
-			m.Lag = s.lag(words, wordKey{part: partKind(c.Part), id: c.From}, sub.ReelStart)
+			m.Lag, m.Onset = s.lag(words, wordKey{part: partKind(c.Part), id: c.From}, sub.ReelStart)
 		}
 
 		out = append(out, m)
@@ -217,9 +221,9 @@ func (s *soundScan) titles(t *Timeline, cut *Cut) []MeasureTitle {
 	out := make([]MeasureTitle, 0, len(t.Titles))
 
 	for _, title := range t.Titles {
-		m := MeasureTitle{Index: title.Index}
+		m := MeasureTitle{Index: title.Index, Onset: NoOnsetSource}
 		if c, ok := element(cut.Titles, title.Index); ok {
-			m.Lag = s.lag(words, wordKey{part: MainPartKind, id: c.At}, title.ReelStart)
+			m.Lag, m.Onset = s.lag(words, wordKey{part: MainPartKind, id: c.At}, title.ReelStart)
 		}
 
 		out = append(out, m)
@@ -228,14 +232,17 @@ func (s *soundScan) titles(t *Timeline, cut *Cut) []MeasureTitle {
 	return out
 }
 
-// lag is the start of a text minus the onset of the sound of its word; 0 if the word is not in the reel.
-func (s *soundScan) lag(words map[wordKey]spokenWord, key wordKey, start float64) float64 {
+// lag is the start of a text minus the onset of the sound of its word, and how the onset was found; 0 and
+// NoOnsetSource if the word is not in the reel.
+func (s *soundScan) lag(words map[wordKey]spokenWord, key wordKey, start float64) (float64, OnsetSource) {
 	w, ok := words[key]
 	if !ok {
-		return 0
+		return 0, NoOnsetSource
 	}
 
-	return roundTo(start-s.onset(w), timePrecision)
+	onset, source := s.onset(w)
+
+	return roundTo(start-onset, measurePrecision), source
 }
 
 // element is the i-th element of the list; ok false out of its range.

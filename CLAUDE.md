@@ -682,18 +682,25 @@ transcript.json сразу → luma; существующий transcript.json н
 - reel measure/retranscribe/frames (W1.3) — данные контролёра, решений нет. `Measurer` (`measure.go`, чистые функции —
   `levelscan.go`): `reel.SpeechThreshold` — порог `levels.json`, сдвинутый на громкость рилс − громкость исходника
   (`transcript.json`), иначе по уровням рилс (`roughcut.LevelStats`), без контраста — `NoThreshold` (пауз нет,
-  `speech_at_cut` false, начало слова — по Whisper); `FindPauses` — тишина > `MinPause` 0,25 с между первым и последним
-  окном речи, щелчок ≤ 2 окон её не рвёт; `JointLevels` — максимум окон ±`JointReach` 30 мс; `SoundOnset` — подъём
-  звука у начала слова ±`OnsetReach` 0,3 с, не раньше конца слова перед ним (речь без провала — по Whisper); лаг
-  субтитра — по `cut.subtitles[i].from` с его `part` (тизер повторяет слова), заголовка — по `at`; громкость —
-  `ffmpeg.Runner.MeasureLoudness`. `Retranscriber` (`retranscribe.go`, `align.go`): Whisper по reel.mp4 после чтения
-  файлов; `Normalize` (строчные, ё→е, дефисы — пробелы, без пунктуации), выравнивание — Левенштейн по токенам, замена
-  стоит 2·(1 − сходство символов), `match` — доля совпавших задуманных, `near_joint` ≤ 0,5 с. `Framer` (`frames.go`,
-  `sheet.go`): `ffmpeg.Runner.Frame` — кадр RGB24 360×640 (pad, тонмаппинг HDR, подпись drawtext шрифтом по имени —
-  ffmpeg запускается в каталоге шрифтов, текст подписи — только `[A-Za-z0-9 .,+#()-]`), лист собирается в Go (≤ 6
-  колонок, ≤ 2400 px, стыки — парами, ≤ 24 пары на лист); без drawtext или шрифта — без подписей с предупреждением.
-  Проверка с ffmpeg — `TestMeasureWithFFmpeg`, `TestFramesOfRoundWithFFmpeg`, `TestFramesOfSourceWithFFmpeg`,
-  `ffmpeg.TestRunnerFrameAndLoudness`.
+  `speech_at_cut` false, начало слова — по Whisper); источник — `threshold_source` (`source_shifted`/`reel`/`none`).
+  `FindPauses` — тишина > `MinPause` 0,25 с между первым и последним окном речи; щелчок ≤ 2 окон и всплеск, не
+  задевающий ни одного слова timeline ± `WordMargin` 50 мс (вдох), её не рвут; `JointLevels` — максимум окон
+  ±`JointReach` 30 мс; `SoundOnset` — подъём звука у начала слова ±`OnsetReach` 0,3 с, не раньше конца слова перед ним;
+  лаг субтитра — по `cut.subtitles[i].from` с его `part` (тизер повторяет слова), заголовка — по `at`; `onset`
+  `sound`/`whisper`/`none` — как найдено начало (лаг по Whisper — не доказательство); громкость —
+  `ffmpeg.Runner.MeasureLoudness`. `Retranscriber` (`retranscribe.go`, `align.go`, `numbers.go`): Whisper по reel.mp4
+  после чтения файлов; `Normalize` (строчные, ё→е, дефисы — пробелы, без пунктуации), `foldNumbers` (числительные
+  0–100 с родительным, составные «двадцать пять», порядковые 1–10, окончания после цифр «2-й» → цифры; `number: true`
+  у различия с числом), выравнивание — Левенштейн по токенам, замена стоит 2·(1 − сходство символов), `match` — доля
+  совпавших задуманных, `near_joint` ≤ 0,5 с. `Framer` (`frames.go`, `sheet.go`): `ffmpeg.Runner.Frame` — кадр RGB24
+  360×640, показанный в момент (`frameSeek`: начало кадра floor(t·fps) − ¼ кадра), pad, автоповорот, тонмаппинг HDR,
+  подпись drawtext шрифтом по имени (ffmpeg запускается в каталоге шрифтов, текст подписи — только
+  `[A-Za-z0-9 .,+#()-]`); лист собирается в Go — ≤ `MaxSheetFrames` 12 (2 строки по 6), страницы `<вид>-2.png`…;
+  стык — кадры t − 1/fps (`before`) и t (`after`); момент за концом — последний кадр с предупреждением и своим временем
+  в подписи; `-at` на круге с готовыми листами (есть `overview.png`) делает только `extra*.png`; без drawtext или
+  шрифта — без подписей с предупреждением. Проверка с ffmpeg — `TestMeasureWithFFmpeg`, `TestFramesOfRoundWithFFmpeg`,
+  `TestFramesCaptionsWithFFmpeg`, `TestFramesJointSidesWithFFmpeg`, `TestFramesOfSourceWithFFmpeg`,
+  `TestFramesOfRotatedSourceWithFFmpeg`, `ffmpeg.TestRunnerFrameAndLoudness`; без ключа — `TestRunRetranscribeWithoutKey`.
 
 ### База знаний
 

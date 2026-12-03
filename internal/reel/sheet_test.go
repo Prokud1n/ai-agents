@@ -1,6 +1,7 @@
 package reel
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -13,22 +14,21 @@ func TestLayoutSheet(t *testing.T) {
 
 	tests := []struct {
 		name     string
-		n, cols  int
+		n        int
 		expected sheetLayout
 	}{
-		{name: "one frame", n: 1, cols: 6, expected: sheetLayout{Cols: 1, Rows: 1, Width: 376, Height: 656}},
-		{name: "a full row", n: 6, cols: 6, expected: sheetLayout{Cols: 6, Rows: 1, Width: 2216, Height: 656}},
-		{name: "two rows", n: 7, cols: 6, expected: sheetLayout{Cols: 6, Rows: 2, Width: 2216, Height: 1304}},
-		{name: "too many columns asked", n: 20, cols: 10, expected: sheetLayout{Cols: 6, Rows: 4, Width: 2216, Height: 2600}},
-		{name: "pairs of joints", n: 10, cols: 4, expected: sheetLayout{Cols: 4, Rows: 3, Width: 1480, Height: 1952}},
-		{name: "no frames", n: 0, cols: 6, expected: sheetLayout{Cols: 1, Rows: 1, Width: 376, Height: 656}},
+		{name: "one frame", n: 1, expected: sheetLayout{Cols: 1, Rows: 1, Width: 376, Height: 656}},
+		{name: "a full row", n: 6, expected: sheetLayout{Cols: 6, Rows: 1, Width: 2216, Height: 656}},
+		{name: "two rows", n: 7, expected: sheetLayout{Cols: 6, Rows: 2, Width: 2216, Height: 1304}},
+		{name: "a full sheet", n: MaxSheetFrames, expected: sheetLayout{Cols: 6, Rows: 2, Width: 2216, Height: 1304}},
+		{name: "no frames", n: 0, expected: sheetLayout{Cols: 1, Rows: 1, Width: 376, Height: 656}},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := layoutSheet(tt.n, tt.cols)
+			got := layoutSheet(tt.n)
 
 			assert.Equal(t, tt.expected, got)
 			assert.LessOrEqual(t, got.Width, MaxSheetWidth)
@@ -44,7 +44,7 @@ func TestComposeSheet(t *testing.T) {
 		red[i] = 200
 	}
 
-	l := layoutSheet(3, MaxColumns())
+	l := layoutSheet(3)
 	img := composeSheet([][]byte{red, nil, red}, l)
 
 	assert.Equal(t, l.Width, img.Bounds().Dx())
@@ -57,13 +57,13 @@ func TestComposeSheet(t *testing.T) {
 	assert.Equal(t, uint8(sheetBackground), img.RGBAAt(0, 0).R, "the gap")
 }
 
-func TestJointSheets(t *testing.T) {
+func TestPages(t *testing.T) {
 	t.Parallel()
 
-	joints := func(n int) []TimelineJoint {
-		out := make([]TimelineJoint, 0, n)
+	shots := func(n int) []shot {
+		out := make([]shot, 0, n)
 		for i := range n {
-			out = append(out, TimelineJoint{ReelTime: float64(i) + 0.5, Kind: CutJointKind})
+			out = append(out, shot{at: float64(i)})
 		}
 
 		return out
@@ -71,16 +71,16 @@ func TestJointSheets(t *testing.T) {
 
 	tests := []struct {
 		name          string
-		joints        int
+		shots         int
 		expectedNames []string
 		expectedShots []int
 	}{
-		{name: "no joints", joints: 0},
-		{name: "one sheet", joints: 3, expectedNames: []string{"joints.png"}, expectedShots: []int{6}},
-		{name: "all on one sheet", joints: MaxJointPairs, expectedNames: []string{"joints.png"}, expectedShots: []int{48}},
+		{name: "nothing", shots: 0, expectedNames: []string{}, expectedShots: []int{}},
+		{name: "one sheet", shots: 5, expectedNames: []string{JointsSheet + sheetSuffix}, expectedShots: []int{5}},
+		{name: "a full sheet", shots: MaxSheetFrames, expectedNames: []string{JointsSheet + sheetSuffix}, expectedShots: []int{12}},
 		{
-			name: "two sheets", joints: MaxJointPairs + 6,
-			expectedNames: []string{"joints-1.png", "joints-2.png"}, expectedShots: []int{48, 12},
+			name: "pages", shots: 2*MaxSheetFrames + 2,
+			expectedNames: []string{JointsSheet + sheetSuffix, "joints-2.png", "joints-3.png"}, expectedShots: []int{12, 12, 2},
 		},
 	}
 
@@ -88,25 +88,18 @@ func TestJointSheets(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			sheets := jointSheets("frames", joints(tt.joints), 30)
+			sheets := pages(FramesDir, JointsSheet, shots(tt.shots))
 
 			names := make([]string, 0, len(sheets))
-			shots := make([]int, 0, len(sheets))
+			counts := make([]int, 0, len(sheets))
 
 			for _, s := range sheets {
 				names = append(names, filepath.Base(s.path))
-				shots = append(shots, len(s.shots))
-				assert.Zero(t, s.cols%2, "a pair stays on its row")
-			}
-
-			if tt.joints == 0 {
-				assert.Empty(t, sheets)
-
-				return
+				counts = append(counts, len(s.shots))
 			}
 
 			assert.Equal(t, tt.expectedNames, names)
-			assert.Equal(t, tt.expectedShots, shots)
+			assert.Equal(t, tt.expectedShots, counts)
 		})
 	}
 }
@@ -114,19 +107,21 @@ func TestJointSheets(t *testing.T) {
 func TestJointShots(t *testing.T) {
 	t.Parallel()
 
-	sheets := jointSheets("frames", []TimelineJoint{{ReelTime: 12.31, Kind: CutJointKind}}, 25)
-	require.Len(t, sheets, 1)
+	got := jointShots([]TimelineJoint{{ReelTime: 12.32, Kind: CutJointKind}, {ReelTime: 20, Kind: PauseJointKind}}, 25)
 
 	assert.Equal(t, []shot{
-		{at: 12.27, caption: "12.31 s cut -1f"},
-		{at: 12.35, caption: "12.31 s cut +1f"},
-	}, roundShots(sheets[0].shots))
+		{at: 12.28, caption: "12.32 s cut before"},
+		{at: 12.32, caption: "12.32 s cut after"},
+		{at: 19.96, caption: "20.00 s pause before"},
+		{at: 20, caption: "20.00 s pause after"},
+	}, roundShots(got))
+	assert.Zero(t, MaxColumns()%2, "a pair stays on its row")
 }
 
 func roundShots(shots []shot) []shot {
 	out := make([]shot, 0, len(shots))
 	for _, s := range shots {
-		out = append(out, shot{at: roundTo(s.at, timePrecision), caption: s.caption})
+		out = append(out, shot{at: roundTo(s.at, measurePrecision), caption: s.caption})
 	}
 
 	return out
@@ -174,4 +169,21 @@ func TestClampMoment(t *testing.T) {
 			assert.InDelta(t, tt.expected, clampMoment(tt.at, 10, 25), 1e-9)
 		})
 	}
+}
+
+func TestStalePages(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	for _, name := range []string{"extra.png", "extra-2.png", "extra-3.png", "extra-x.png", "text-3.png"} {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), nil, FileMode))
+	}
+
+	shots := make([]shot, MaxSheetFrames+1)
+
+	sheets := pages(dir, ExtraSheet, shots)
+
+	require.Len(t, sheets, 2)
+	assert.Empty(t, sheets[0].stale)
+	assert.Equal(t, []string{filepath.Join(dir, "extra-3.png")}, sheets[1].stale, "only the pages past the new ones")
 }

@@ -18,26 +18,29 @@ const (
 	OnsetReach = 0.3
 	// maxClick (windows): a burst above the threshold this short inside a silence is a click, not speech.
 	maxClick = 2
+	// WordMargin (s): a burst above the threshold that overlaps no word of the timeline widened by it is a breath or a
+	// noise, not speech: it does not break a pause.
+	WordMargin = 0.05
 	// silentLevel (dBFS) of a window outside the sound (before its start, after its end).
 	silentLevel = -120.0
-	// timePrecision keeps hundredths of a second, dbPrecision tenths of a dB.
-	timePrecision = 100
-	dbPrecision   = 10
+	// measurePrecision keeps hundredths of a second, dbPrecision tenths of a dB.
+	measurePrecision = 100
+	dbPrecision      = 10
 )
 
-// ThresholdSource is where the threshold of speech of a reel came from.
+// ThresholdSource is where the threshold of speech of a reel came from (measure.json threshold_source).
 type ThresholdSource string
 
 const (
 	// SourceShiftedThreshold: the threshold of levels.json of the source, moved by the gain of the render (the reel's
 	// integrated loudness minus the source's). The reel's own statistics would mislead: its pauses are compressed, so
 	// the 10th percentile it takes for the noise floor falls on speech, and the threshold climbs into it.
-	SourceShiftedThreshold ThresholdSource = "source threshold shifted by the gain of the render"
+	SourceShiftedThreshold ThresholdSource = "source_shifted"
 	// ReelThreshold: counted on the levels of the reel as on the source (no levels or loudness of the source).
-	ReelThreshold ThresholdSource = "counted on the levels of the reel"
+	ReelThreshold ThresholdSource = "reel"
 	// NoThreshold: the sound does not tell speech from silence; no pauses, no speech at the joints, the onsets of the
 	// words are their starts by Whisper.
-	NoThreshold ThresholdSource = "none: the sound has no contrast of speech and silence"
+	NoThreshold ThresholdSource = "none"
 )
 
 // SpeechThreshold is the threshold of speech of the reel (dBFS) and where it came from; 0 with NoThreshold.
@@ -74,6 +77,17 @@ func speechWindows(db []float64, threshold float64) []bool {
 	out := make([]bool, len(speech))
 	copy(out, speech)
 
+	eachRun(speech, func(i, j int) {
+		if j-i <= maxClick && i > 0 && j < len(speech) {
+			clear(out[i:j])
+		}
+	})
+
+	return out
+}
+
+// eachRun calls fn with the bounds [i, j) of every run of true windows.
+func eachRun(speech []bool, fn func(i, j int)) {
 	for i := 0; i < len(speech); {
 		if !speech[i] {
 			i++
@@ -86,26 +100,24 @@ func speechWindows(db []float64, threshold float64) []bool {
 			j++
 		}
 
-		if j-i <= maxClick && i > 0 && j < len(speech) {
-			for k := i; k < j; k++ {
-				out[k] = false
-			}
-		}
-
+		fn(i, j)
 		i = j
 	}
-
-	return out
 }
 
 // FindPauses are the silences under the threshold longer than minLength inside the speech of the reel (not before its
-// first or after its last speech window); clicks do not break a silence.
-func FindPauses(levels *ffmpeg.Levels, threshold, minLength float64) []MeasurePause {
+// first or after its last speech window). Clicks do not break a silence, and with the words of the timeline neither
+// does a burst that overlaps no word (widened by WordMargin): a breath, a noise.
+func FindPauses(levels *ffmpeg.Levels, threshold, minLength float64, words []TimelineWord) []MeasurePause {
 	if levels == nil || levels.Window <= 0 {
 		return []MeasurePause{}
 	}
 
 	speech := speechWindows(levels.DB, threshold)
+	if len(words) > 0 {
+		speech = wordSpeech(speech, levels.Window, words)
+	}
+
 	pauses := []MeasurePause{}
 	lastSpeech := -1
 
@@ -118,9 +130,9 @@ func FindPauses(levels *ffmpeg.Levels, threshold, minLength float64) []MeasurePa
 			start, end := float64(lastSpeech+1)*levels.Window, float64(i)*levels.Window
 			if end-start > minLength {
 				pauses = append(pauses, MeasurePause{
-					ReelStart: roundTo(start, timePrecision),
-					ReelEnd:   roundTo(end, timePrecision),
-					Length:    roundTo(end-start, timePrecision),
+					ReelStart: roundTo(start, measurePrecision),
+					ReelEnd:   roundTo(end, measurePrecision),
+					Length:    roundTo(end-start, measurePrecision),
 				})
 			}
 		}
@@ -129,6 +141,31 @@ func FindPauses(levels *ffmpeg.Levels, threshold, minLength float64) []MeasurePa
 	}
 
 	return pauses
+}
+
+// wordSpeech keeps the runs of speech windows that overlap a word (widened by WordMargin).
+func wordSpeech(speech []bool, window float64, words []TimelineWord) []bool {
+	out := make([]bool, len(speech))
+
+	eachRun(speech, func(i, j int) {
+		if overlapsWord(float64(i)*window, float64(j)*window, words) {
+			for k := i; k < j; k++ {
+				out[k] = true
+			}
+		}
+	})
+
+	return out
+}
+
+func overlapsWord(from, to float64, words []TimelineWord) bool {
+	for _, w := range words {
+		if w.ReelStart-WordMargin < to && w.ReelEnd+WordMargin > from {
+			return true
+		}
+	}
+
+	return false
 }
 
 // JointLevels are the loudest levels of the windows within reach before the moment (db_before) and after it
@@ -189,12 +226,12 @@ func SoundOnset(levels *ffmpeg.Levels, threshold, at, notBefore, reach float64) 
 			return 0, false
 		}
 
-		return roundTo(float64(i)*w, timePrecision), true
+		return roundTo(float64(i)*w, measurePrecision), true
 	}
 
 	for ; i <= hi; i++ {
 		if speech[i] {
-			return roundTo(float64(i)*w, timePrecision), true
+			return roundTo(float64(i)*w, measurePrecision), true
 		}
 	}
 

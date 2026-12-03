@@ -78,9 +78,9 @@ func TestCompare(t *testing.T) {
 		expectedMatch float64
 		expected      []RetranscribeDiff
 	}{
-		{name: "the same", intended: "раз два три", heard: "Раз, два, три.", expectedMatch: 1, expected: []RetranscribeDiff{}},
+		{name: "the same", intended: "утро зарядка планка", heard: "Утро, зарядка, планка.", expectedMatch: 1, expected: []RetranscribeDiff{}},
 		{
-			name: "a word lost at a joint", intended: "раз два три четыре", heard: "раз два четыре", expectedMatch: 0.75,
+			name: "a word lost at a joint", intended: "утро зарядка планка растяжка", heard: "утро зарядка растяжка", expectedMatch: 0.75,
 			expected: []RetranscribeDiff{{ReelTime: 2, NearJoint: new(2.2), Intended: wordThree, Kind: MissingDiffKind}},
 		},
 		{
@@ -88,7 +88,7 @@ func TestCompare(t *testing.T) {
 			expected: []RetranscribeDiff{{ReelTime: 1, Intended: "упражнение", Heard: "упражне", Kind: ChangedDiffKind}},
 		},
 		{
-			name: "a tail of a cut phrase", intended: oneTwo, heard: "раз два ну", heardStart: 8.5, expectedMatch: 1,
+			name: "a tail of a cut phrase", intended: oneTwo, heard: "утро зарядка ну", heardStart: 8.5, expectedMatch: 1,
 			expected: []RetranscribeDiff{{ReelTime: 10.5, NearJoint: new(10.0), Heard: wordWell, Kind: ExtraDiffKind}},
 		},
 		{name: "nothing heard", intended: wordOne, expectedMatch: 0, expected: []RetranscribeDiff{
@@ -132,6 +132,65 @@ func TestNearJoint(t *testing.T) {
 			t.Parallel()
 
 			assert.Equal(t, tt.expected, NearJoint(joints, tt.at, NearJointReach))
+		})
+	}
+}
+
+func TestFoldNumbers(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		input    string
+		expected string
+	}{
+		{name: "a cardinal", input: "десять повторов", expected: "10 повторов"},
+		{name: "a genitive", input: "до пяти подходов", expected: "до 5 подходов"},
+		{name: "a compound", input: "двадцать пять секунд", expected: "25 секунд"},
+		{name: "tens alone", input: "двадцать секунд", expected: "20 секунд"},
+		{name: "an ordinal", input: "второе упражнение", expected: "2 упражнение"},
+		{name: "an ordinal of another form", input: "в третьем подходе", expected: "в 3 подходе"},
+		{name: "the ending after digits", input: "2-й подход, 5-ти минут", expected: "2 подход 5 минут"},
+		{name: "a hundred", input: "сто процентов", expected: "100 процентов"},
+		{name: "not numbers", input: "пятно вторник трение", expected: "пятно вторник трение"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.expected, joinTokens(foldNumbers(tokensOf(tt.input, 0))))
+		})
+	}
+}
+
+func TestCompareNumbers(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		intended      string
+		heard         string
+		expectedMatch float64
+		expected      []RetranscribeDiff
+	}{
+		{name: "words and digits", intended: "десять повторов", heard: "10 повторов", expectedMatch: 1, expected: []RetranscribeDiff{}},
+		{name: "an ordinal and a digit", intended: "второе упражнение", heard: "2-е упражнение", expectedMatch: 1, expected: []RetranscribeDiff{}},
+		{name: "a compound", intended: "двадцать пять секунд", heard: "25 секунд", expectedMatch: 1, expected: []RetranscribeDiff{}},
+		{
+			name: "another number", intended: "пять подходов", heard: "6 подходов", expectedMatch: 0.5,
+			expected: []RetranscribeDiff{{Intended: "5", Heard: "6", Kind: ChangedDiffKind, Number: true}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := Compare(tokensOf(tt.intended, 0), tokensOf(tt.heard, 0), nil)
+
+			assert.InDelta(t, tt.expectedMatch, got.Match, 1e-9)
+			assert.Equal(t, tt.expected, got.Diffs)
 		})
 	}
 }

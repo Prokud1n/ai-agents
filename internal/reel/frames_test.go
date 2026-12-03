@@ -1,10 +1,11 @@
 package reel
 
 import (
+	"image"
 	"image/png"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -21,8 +22,8 @@ func newTestFramer() *Framer {
 	return NewFramer(ffmpeg.NewRunner(&config.FFmpeg{}), &config.Subtitles{FontsDir: testFontsDir}, discardLog())
 }
 
-// assertSheet checks the size of a sheet of n frames in cols columns.
-func assertSheet(t *testing.T, path string, n, cols int) {
+// readSheet decodes a sheet and checks its size for n frames.
+func readSheet(t *testing.T, path string, n int) image.Image {
 	t.Helper()
 
 	f, err := os.Open(filepath.Clean(path))
@@ -30,13 +31,35 @@ func assertSheet(t *testing.T, path string, n, cols int) {
 
 	defer f.Close()
 
-	cfg, err := png.DecodeConfig(f)
+	img, err := png.Decode(f)
 	require.NoError(t, err)
 
-	l := layoutSheet(n, cols)
-	assert.Equal(t, l.Width, cfg.Width, filepath.Base(path))
-	assert.Equal(t, l.Height, cfg.Height, filepath.Base(path))
-	assert.LessOrEqual(t, cfg.Width, MaxSheetWidth)
+	l := layoutSheet(n)
+	assert.Equal(t, l.Width, img.Bounds().Dx(), filepath.Base(path))
+	assert.Equal(t, l.Height, img.Bounds().Dy(), filepath.Base(path))
+	assert.LessOrEqual(t, img.Bounds().Dx(), MaxSheetWidth)
+
+	return img
+}
+
+// runFFmpeg makes a synthetic video.
+func runFFmpeg(t *testing.T, args ...string) {
+	t.Helper()
+
+	cmd := exec.CommandContext(t.Context(), "ffmpeg", append([]string{"-hide_banner", "-nostdin", "-loglevel", "error", "-y"}, args...)...)
+
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, string(out))
+}
+
+// hasDrawtext: the ffmpeg of the test draws captions.
+func hasDrawtext(t *testing.T) bool {
+	t.Helper()
+
+	ok, err := ffmpeg.NewRunner(&config.FFmpeg{}).HasFilter(t.Context(), drawtextFilter)
+	require.NoError(t, err)
+
+	return ok
 }
 
 func TestFramesOfRoundWithFFmpeg(t *testing.T) {
@@ -44,8 +67,9 @@ func TestFramesOfRoundWithFFmpeg(t *testing.T) {
 	requireFFmpeg(t)
 
 	round := writeRound(t, true)
+	framer := newTestFramer()
 
-	result, err := newTestFramer().Frames(t.Context(), &FramesData{Dir: round, At: []float64{1.5, 3.9, 10}})
+	result, err := framer.Frames(t.Context(), &FramesData{Dir: round, At: []float64{1.5, 3.9, 10}})
 	require.NoError(t, err)
 
 	frames := filepath.Join(round, FramesDir)
@@ -54,11 +78,72 @@ func TestFramesOfRoundWithFFmpeg(t *testing.T) {
 		filepath.Join(frames, "overview.png"), filepath.Join(frames, "extra.png"),
 	}, result.Sheets)
 
-	assertSheet(t, result.Sheets[0], 4, evenColumns()) // two joints, a pair each
-	assertSheet(t, result.Sheets[1], 4, MaxColumns())  // the hook, a title, the first and the last subtitle
-	assertSheet(t, result.Sheets[2], 1, MaxColumns())  // every 4 s of 4 s
-	assertSheet(t, result.Sheets[3], 3, MaxColumns())  // past the end: the last frame
-	assert.Empty(t, missingFrames(result.Warnings), "every frame was taken")
+	readSheet(t, result.Sheets[0], 4) // two joints, a pair each
+	readSheet(t, result.Sheets[1], 4) // the hook, a title, the first and the last subtitle
+	readSheet(t, result.Sheets[2], 1) // every 4 s of 4 s
+	readSheet(t, result.Sheets[3], 3) // 10 s is past the end: the last frame
+
+	require.NotEmpty(t, result.Warnings)
+	assert.Contains(t, result.Warnings[len(result.Warnings)-1], "10.00 s is past the end")
+
+	if hasDrawtext(t) {
+		assert.Len(t, result.Warnings, 1, "captions drawn, every frame taken: only the moment past the end")
+	}
+
+	again, err := framer.Frames(t.Context(), &FramesData{Dir: round, At: []float64{2}})
+	require.NoError(t, err)
+	assert.Equal(t, []string{filepath.Join(frames, "extra.png")}, again.Sheets, "the other sheets are there already")
+}
+
+func TestFramesCaptionsWithFFmpeg(t *testing.T) {
+	t.Parallel()
+	requireFFmpeg(t)
+
+	if !hasDrawtext(t) {
+		t.Skip("ffmpeg without drawtext")
+	}
+
+	round := writeRound(t, true)
+
+	result, err := newTestFramer().Frames(t.Context(), &FramesData{Dir: round})
+	require.NoError(t, err)
+	assert.Empty(t, result.Warnings, "drawtext and the font are there: the captions are drawn")
+}
+
+// red is a pixel of the red half of the joint video, blue of the blue one.
+func isRed(c [3]uint32) bool  { return c[0] > 150 && c[2] < 100 }
+func isBlue(c [3]uint32) bool { return c[2] > 150 && c[0] < 100 }
+
+// pixel is the 8-bit RGB of the point of the frame i of a sheet.
+func pixel(img image.Image, l sheetLayout, i, x, y int) [3]uint32 {
+	at := l.cell(i)
+	r, g, b, _ := img.At(at.X+x, at.Y+y).RGBA()
+
+	return [3]uint32{r >> 8, g >> 8, b >> 8}
+}
+
+func TestFramesJointSidesWithFFmpeg(t *testing.T) {
+	t.Parallel()
+	requireFFmpeg(t)
+
+	round := t.TempDir()
+	runFFmpeg(t, "-f", "lavfi", "-i", "color=c=red:s=180x320:r=30:d=2", "-f", "lavfi", "-i", "color=c=blue:s=180x320:r=30:d=2",
+		"-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]", "-map", "[v]", "-c:v", "mpeg4", "-q:v", "2",
+		filepath.Join(round, ReelFile))
+	require.NoError(t, Save(filepath.Join(round, TimelineFile), &Timeline{
+		Duration: 4, FPS: "30/1", Joints: []TimelineJoint{{ReelTime: 2, Kind: CutJointKind}},
+	}))
+
+	result, err := newTestFramer().Frames(t.Context(), &FramesData{Dir: round})
+	require.NoError(t, err)
+	require.NotEmpty(t, result.Sheets)
+
+	img := readSheet(t, result.Sheets[0], 2)
+	l := layoutSheet(2)
+
+	before, after := pixel(img, l, 0, FrameWidth/2, FrameHeight/4), pixel(img, l, 1, FrameWidth/2, FrameHeight/4)
+	assert.True(t, isRed(before), "the frame before the joint: %v", before)
+	assert.True(t, isBlue(after), "the first frame after the joint: %v", after)
 }
 
 func TestFramesOfSourceWithFFmpeg(t *testing.T) {
@@ -72,11 +157,44 @@ func TestFramesOfSourceWithFFmpeg(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Equal(t, []string{filepath.Join(run, LookDir, "frames-1.5.png")}, result.Sheets)
-	assertSheet(t, result.Sheets[0], 2, MaxColumns())
+	readSheet(t, result.Sheets[0], 2)
 	assert.NoDirExists(t, filepath.Join(run, FramesDir))
 
 	_, err = newTestFramer().Frames(t.Context(), &FramesData{Dir: run})
 	require.ErrorIs(t, err, ErrNoMoments)
+}
+
+func TestFramesOfRotatedSourceWithFFmpeg(t *testing.T) {
+	t.Parallel()
+	requireFFmpeg(t)
+
+	tests := []struct {
+		name     string
+		rotation []string
+		filled   bool
+	}{
+		{name: "stored on its side, shown upright: fills the frame", rotation: []string{"-display_rotation", "90"}, filled: true},
+		{name: "landscape: padded above and below"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			run := t.TempDir()
+			plain := filepath.Join(t.TempDir(), "plain.mp4")
+			runFFmpeg(t, "-f", "lavfi", "-i", "color=c=red:s=320x180:r=30:d=1", "-c:v", "mpeg4", "-q:v", "2", plain)
+			runFFmpeg(t, append(append(tt.rotation, "-i", plain), "-c", "copy", filepath.Join(run, testSource))...)
+
+			result, err := newTestFramer().Frames(t.Context(), &FramesData{Dir: run, At: []float64{0.5}})
+			require.NoError(t, err)
+			require.Len(t, result.Sheets, 1)
+
+			img := readSheet(t, result.Sheets[0], 1)
+			top := pixel(img, layoutSheet(1), 0, FrameWidth/2, FrameHeight/10)
+			assert.Equal(t, tt.filled, isRed(top), "the top of the frame: %v", top)
+		})
+	}
 }
 
 func TestFramesWithoutVideo(t *testing.T) {
@@ -85,17 +203,4 @@ func TestFramesWithoutVideo(t *testing.T) {
 	_, err := newTestFramer().Frames(t.Context(), &FramesData{Dir: t.TempDir(), At: []float64{1}})
 
 	require.ErrorIs(t, err, ErrNoSource)
-}
-
-// missingFrames are the warnings of frames that could not be taken.
-func missingFrames(warnings []string) []string {
-	var out []string
-
-	for _, w := range warnings {
-		if strings.HasPrefix(w, "no frame at") {
-			out = append(out, w)
-		}
-	}
-
-	return out
 }

@@ -34,9 +34,9 @@ func MaxColumns() int {
 	return (MaxSheetWidth - sheetGap) / (FrameWidth + sheetGap)
 }
 
-// layoutSheet places n frames in at most cols columns (no more than fit across a sheet, no more than n).
-func layoutSheet(n, cols int) sheetLayout {
-	cols = min(max(cols, 1), MaxColumns(), max(n, 1))
+// layoutSheet places n frames in rows of MaxColumns (fewer columns for fewer frames).
+func layoutSheet(n int) sheetLayout {
+	cols := min(MaxColumns(), max(n, 1))
 	rows := max((n+cols-1)/cols, 1)
 
 	return sheetLayout{

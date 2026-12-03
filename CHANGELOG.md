@@ -14,9 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   speech at the cut, the lag of every subtitle and title against the sound of its first word, how long a subtitle is
   shown and the luma of the picture; the threshold of speech is the one of the source shifted by the gain of the render.
   `reel retranscribe -dir VDIR` transcribes the reel again and compares it with the intended words (`match`, missing,
-  extra and changed words with the nearest joint). `reel frames -dir DIR [-at …]` makes contact sheets with captions:
-  the joints (a frame before and after each), the texts, every 4 s and the extra moments of a round in `frames/`, or
-  the moments of the source in `DIR/look/` when the directory has no timeline.
+  extra and changed words with the nearest joint; numbers are compared as digits). `reel frames -dir DIR [-at …]`
+  makes contact sheets with captions, at most 12 frames a sheet (more on `<kind>-2.png` …): the joints (the frame
+  before and the frame after each), the texts, every 4 s and the extra moments of a round in `frames/`, or the
+  moments of the source in `DIR/look/` when the directory has no timeline. `measure.json` tells where the threshold
+  of speech came from and whether each lag was found by the sound or by Whisper; a breath between words does not
+  break a pause.
 - Editor workflow prototype on Claude Code agents (W1.4): `/reel <video> [caption]` and `/reel-fix <slug> <revision>`
   (`.claude/commands/`) run up to 3 (fix: 2) rounds of the `reel-editor` subagent (writes `vN/brief.md` and
   `vN/cut.json`, validates it with `reel validate`), `reel render`, `reel measure`/`retranscribe`/`frames` and the

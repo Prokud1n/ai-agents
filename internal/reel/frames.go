@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/Prokud1n/ai-agents/internal/config"
 	"github.com/Prokud1n/ai-agents/internal/providers/ffmpeg"
@@ -23,8 +24,10 @@ const (
 	// LookDir is where the sheets of the source go (the directory of the run has no timeline.json).
 	LookDir     = "look"
 	sheetSuffix = ".png"
-	// MaxJointPairs on one sheet of the joints; more joints go to joints-1.png, joints-2.png …
-	MaxJointPairs = 24
+	// MaxSheetFrames on one sheet (2 rows of 6: a sheet the agent reads at a glance); more go to the pages
+	// <kind>-2.png, <kind>-3.png …, the joints by 6 pairs.
+	MaxSheetFrames = 12
+	pageSeparator  = "-"
 	// TextDelay (s): the frames of the texts are taken this long after a text appears (its animation is under way).
 	TextDelay = 0.2
 	// OverviewStep (s) between the frames of the overview.
@@ -83,11 +86,11 @@ type shot struct {
 	caption string
 }
 
-// sheet is a sheet to make: its file, frames and columns.
+// sheet is a sheet to make: its file and frames; stale are the pages of an earlier run past the new ones (removed).
 type sheet struct {
 	path  string
 	shots []shot
-	cols  int
+	stale []string
 }
 
 // video is the file the frames are taken from and how.
@@ -122,6 +125,12 @@ func (f *Framer) Frames(ctx context.Context, data *FramesData) (*FramesResult, e
 			return nil, err
 		}
 
+		for _, old := range s.stale {
+			if err := os.Remove(old); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return nil, fmt.Errorf("failed to remove the old sheet %s: %w", filepath.Base(old), err)
+			}
+		}
+
 		result.Sheets = append(result.Sheets, s.path)
 	}
 
@@ -137,7 +146,13 @@ func (f *Framer) plan(ctx context.Context, data *FramesData) ([]sheet, *video, e
 			return nil, nil, err
 		}
 
-		return roundSheets(filepath.Join(data.Dir, FramesDir), timeline, v.duration, v.frameRate, data.At), v, nil
+		dir := filepath.Join(data.Dir, FramesDir)
+		if len(data.At) > 0 && sheetsMade(dir) {
+			// the agent asks for a few moments of a round already looked at: only the extra sheets
+			return pages(dir, ExtraSheet, momentShots(data.At, "")), v, nil
+		}
+
+		return roundSheets(dir, timeline, v.duration, v.frameRate, data.At), v, nil
 	}
 
 	if !errors.Is(err, os.ErrNotExist) {
@@ -158,7 +173,7 @@ func (f *Framer) plan(ctx context.Context, data *FramesData) ([]sheet, *video, e
 		return nil, nil, err
 	}
 
-	return []sheet{sourceSheet(data.Dir, data.At)}, v, nil
+	return sourceSheets(data.Dir, data.At), v, nil
 }
 
 // probe reads the video the frames come from; a picture not 9:16 is padded, as the render does by default.
@@ -203,22 +218,30 @@ func (f *Framer) warn(ctx context.Context, result *FramesResult, text string) {
 	f.log.WarnContext(ctx, "reel: "+text)
 }
 
-// makeSheet takes the frames of the sheet and writes it; a frame that cannot be taken is a gray cell with a warning.
+// makeSheet takes the frames of the sheet and writes it; a frame that cannot be taken is a gray cell with a warning,
+// a moment past the end of the video is its last frame, captioned with its own time.
 func (f *Framer) makeSheet(ctx context.Context, v *video, s *sheet, font string, result *FramesResult) error {
 	frames := make([][]byte, 0, len(s.shots))
 	taken := 0
 
 	for _, sh := range s.shots {
+		at, caption := clampMoment(sh.at, v.duration, v.frameRate), sh.caption
+		if math.Abs(at-sh.at) > 1/v.frameRate+epsilon {
+			caption = formatSeconds(at) + secondsUnit + " end"
+			f.warn(ctx, result, "the moment "+formatSeconds(sh.at)+" s is past the end of the video: its last frame "+
+				formatSeconds(at)+" s")
+		}
+
 		frame, err := f.media.Frame(ctx, &ffmpeg.FrameData{
-			Path: v.path, At: clampMoment(sh.at, v.duration, v.frameRate), Width: FrameWidth, Height: FrameHeight,
-			Fit: v.fit, ToneMap: v.toneMap, Caption: sh.caption, FontDir: f.fontsDir, FontName: font, FrameRate: v.frameRate,
+			Path: v.path, At: at, Width: FrameWidth, Height: FrameHeight, Fit: v.fit, ToneMap: v.toneMap,
+			Caption: caption, FontDir: f.fontsDir, FontName: font, FrameRate: v.frameRate,
 		})
 		if ctx.Err() != nil {
 			return fmt.Errorf("failed to take the frames: %w", ctx.Err())
 		}
 
 		if err != nil {
-			f.warn(ctx, result, "no frame at "+formatSeconds(sh.at)+" s: "+err.Error())
+			f.warn(ctx, result, noFramePrefix+formatSeconds(at)+" s: "+err.Error())
 		} else {
 			taken++
 		}
@@ -230,8 +253,11 @@ func (f *Framer) makeSheet(ctx context.Context, v *video, s *sheet, font string,
 		return fmt.Errorf("failed to make %s: %w", filepath.Base(s.path), ErrNoFrames)
 	}
 
-	return savePNG(s.path, composeSheet(frames, layoutSheet(len(frames), s.cols)))
+	return savePNG(s.path, composeSheet(frames, layoutSheet(len(frames))))
 }
+
+// noFramePrefix starts the warning of a frame that could not be taken.
+const noFramePrefix = "no frame at "
 
 // clampMoment keeps a moment inside the video: not past its last frame.
 func clampMoment(at, duration, frameRate float64) float64 {
@@ -242,69 +268,98 @@ func clampMoment(at, duration, frameRate float64) float64 {
 	return min(max(at, 0), max(duration-1/frameRate, 0))
 }
 
-// roundSheets are the sheets of a round in dir (VDIR/frames): the joints (a frame before and after each, by
-// MaxJointPairs a sheet), the texts, the overview and, with at, the extra moments.
+// roundSheets are the sheets of a round in dir (VDIR/frames): the joints (the frame before and the frame at each),
+// the texts, the overview and, with at, the extra moments; each by MaxSheetFrames a page.
 func roundSheets(dir string, t *Timeline, duration, frameRate float64, at []float64) []sheet {
 	if duration <= 0 {
 		duration = t.Duration
 	}
 
-	sheets := jointSheets(dir, t.Joints, frameRate)
-	sheets = append(sheets,
-		sheet{path: filepath.Join(dir, TextSheet+sheetSuffix), shots: textShots(t), cols: MaxColumns()},
-		sheet{path: filepath.Join(dir, OverviewSheet+sheetSuffix), shots: overviewShots(duration), cols: MaxColumns()},
-	)
+	sheets := pages(dir, JointsSheet, jointShots(t.Joints, frameRate))
+	sheets = append(sheets, pages(dir, TextSheet, textShots(t))...)
+	sheets = append(sheets, pages(dir, OverviewSheet, overviewShots(duration))...)
 
 	if len(at) > 0 {
-		sheets = append(sheets, sheet{path: filepath.Join(dir, ExtraSheet+sheetSuffix), shots: momentShots(at, ""), cols: MaxColumns()})
+		sheets = append(sheets, pages(dir, ExtraSheet, momentShots(at, ""))...)
 	}
 
 	return sheets
 }
 
-// sourceSheet is the sheet of the moments of the source: DIR/look/frames-<first moment>.png.
-func sourceSheet(dir string, at []float64) sheet {
-	name := "frames-" + strconv.FormatFloat(at[0], 'f', -1, floatBits) + sheetSuffix
+// sheetsMade: the sheets of the round are there (overview.png, made for every reel).
+func sheetsMade(dir string) bool {
+	_, err := os.Stat(filepath.Join(dir, OverviewSheet+sheetSuffix))
 
-	return sheet{path: filepath.Join(dir, LookDir, name), shots: momentShots(at, "src "), cols: MaxColumns()}
+	return err == nil
 }
 
-// jointSheets pair a frame one frame before each joint with one a frame after it: joints.png, or joints-1.png,
-// joints-2.png … with more than MaxJointPairs.
-func jointSheets(dir string, joints []TimelineJoint, frameRate float64) []sheet {
+// sourceSheets are the sheets of the moments of the source: DIR/look/frames-<first moment>.png (and its pages).
+func sourceSheets(dir string, at []float64) []sheet {
+	name := "frames-" + strconv.FormatFloat(at[0], 'f', -1, floatBits)
+
+	return pages(filepath.Join(dir, LookDir), name, momentShots(at, "src "))
+}
+
+// pages split the shots into sheets of MaxSheetFrames: <name>.png, <name>-2.png, <name>-3.png …
+func pages(dir, name string, shots []shot) []sheet {
+	n := (len(shots) + MaxSheetFrames - 1) / MaxSheetFrames
+	out := make([]sheet, 0, n)
+
+	for p := range n {
+		file := name + sheetSuffix
+		if p > 0 {
+			file = name + pageSeparator + strconv.Itoa(p+1) + sheetSuffix
+		}
+
+		out = append(out, sheet{
+			path:  filepath.Join(dir, file),
+			shots: shots[p*MaxSheetFrames : min((p+1)*MaxSheetFrames, len(shots))],
+		})
+	}
+
+	if n > 0 {
+		out[n-1].stale = stalePages(dir, name, n)
+	}
+
+	return out
+}
+
+// stalePages are the pages <name>-K.png in dir with K over n: left by an earlier run with more frames.
+func stalePages(dir, name string, n int) []string {
+	matches, err := filepath.Glob(filepath.Join(dir, name+pageSeparator+"*"+sheetSuffix))
+	if err != nil {
+		return nil
+	}
+
+	var stale []string
+
+	for _, m := range matches {
+		number := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(m), name+pageSeparator), sheetSuffix)
+		if k, err := strconv.Atoi(number); err == nil && k > n {
+			stale = append(stale, m)
+		}
+	}
+
+	return stale
+}
+
+// jointShots pair the frame before each joint (one frame earlier) with the first frame after it (at the joint).
+func jointShots(joints []TimelineJoint, frameRate float64) []shot {
 	if frameRate <= 0 {
 		frameRate = defaultFrameRate
 	}
 
-	pages := (len(joints) + MaxJointPairs - 1) / MaxJointPairs
-	sheets := make([]sheet, 0, pages)
+	shots := make([]shot, 0, 2*len(joints))
 
-	for p := range pages {
-		name := JointsSheet + sheetSuffix
-		if pages > 1 {
-			name = JointsSheet + "-" + strconv.Itoa(p+1) + sheetSuffix
-		}
-
-		page := joints[p*MaxJointPairs : min((p+1)*MaxJointPairs, len(joints))]
-		shots := make([]shot, 0, 2*len(page))
-
-		for _, j := range page {
-			label := formatSeconds(j.ReelTime) + secondsUnit + " " + string(j.Kind)
-			shots = append(shots,
-				shot{at: j.ReelTime - 1/frameRate, caption: label + " -1f"},
-				shot{at: j.ReelTime + 1/frameRate, caption: label + " +1f"},
-			)
-		}
-
-		sheets = append(sheets, sheet{path: filepath.Join(dir, name), shots: shots, cols: evenColumns()})
+	for _, j := range joints {
+		label := formatSeconds(j.ReelTime) + secondsUnit + " " + string(j.Kind)
+		shots = append(shots,
+			shot{at: j.ReelTime - 1/frameRate, caption: label + " before"},
+			shot{at: j.ReelTime, caption: label + " after"},
+		)
 	}
 
-	return sheets
-}
-
-// evenColumns keeps the pairs of the joints on one row.
-func evenColumns() int {
-	return MaxColumns() / 2 * 2
+	return shots
 }
 
 // textShots are the frames TextDelay after the hook, every title and the first and the last subtitle appear.

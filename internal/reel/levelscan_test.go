@@ -38,12 +38,29 @@ func levelRuns(runs ...int) *ffmpeg.Levels {
 func TestFindPauses(t *testing.T) {
 	t.Parallel()
 
+	// words of speech for the burst cases: 0.1–0.6 s and 1.4–1.9 s
+	words := []TimelineWord{{ID: w0, ReelStart: 0.1, ReelEnd: 0.6}, {ID: idW1, ReelStart: 1.4, ReelEnd: 1.9}}
+
 	tests := []struct {
 		name     string
 		input    *ffmpeg.Levels
+		words    []TimelineWord
 		expected []MeasurePause
 	}{
 		{name: "no levels", expected: []MeasurePause{}},
+		{
+			name: "a breath between the words does not break a pause", input: levelRuns(10, 50, 30, 20, 30, 50), words: words,
+			expected: []MeasurePause{{ReelStart: 0.6, ReelEnd: 1.4, Length: 0.8}},
+		},
+		{
+			name: "without the words the breath is speech", input: levelRuns(10, 50, 30, 20, 30, 50),
+			expected: []MeasurePause{{ReelStart: 0.6, ReelEnd: 0.9, Length: 0.3}, {ReelStart: 1.1, ReelEnd: 1.4, Length: 0.3}},
+		},
+		{
+			name: "a burst within the margin of a word is speech", input: levelRuns(10, 50, 30, 20, 30, 50),
+			words:    append([]TimelineWord{{ID: w2, ReelStart: 1.12, ReelEnd: 1.3}}, words...),
+			expected: []MeasurePause{{ReelStart: 0.6, ReelEnd: 0.9, Length: 0.3}, {ReelStart: 1.1, ReelEnd: 1.4, Length: 0.3}},
+		},
 		{name: "silence at the edges is not a pause", input: levelRuns(50, 100, 80), expected: []MeasurePause{}},
 		{name: "a short gap is not a pause", input: levelRuns(10, 50, 20, 50), expected: []MeasurePause{}},
 		{
@@ -64,7 +81,7 @@ func TestFindPauses(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.expected, FindPauses(tt.input, thr, MinPause))
+			assert.Equal(t, tt.expected, FindPauses(tt.input, thr, MinPause, tt.words))
 		})
 	}
 }
@@ -83,6 +100,8 @@ func TestJointLevels(t *testing.T) {
 		{name: "speech right after", input: levelRuns(50, 50), at: 0.48, expectedBefore: quiet, expectedAfter: speech},
 		{name: "speech right before", input: levelRuns(0, 50, 50), at: 0.52, expectedBefore: speech, expectedAfter: quiet},
 		{name: "speech beyond the reach", input: levelRuns(50, 50), at: 0.46, expectedBefore: quiet, expectedAfter: quiet},
+		{name: "the voice 40 ms after the joint", input: levelRuns(54, 50), at: 0.5, expectedBefore: quiet, expectedAfter: quiet},
+		{name: "the voice 20 ms after the joint", input: levelRuns(52, 50), at: 0.5, expectedBefore: quiet, expectedAfter: speech},
 		{name: "past the end", input: levelRuns(10), at: 0.5, expectedBefore: silentLevel, expectedAfter: silentLevel},
 	}
 

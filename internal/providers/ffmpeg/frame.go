@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -137,16 +138,22 @@ func (r *Runner) Frame(ctx context.Context, data *FrameData) ([]byte, error) {
 	return []byte(out[:size]), nil
 }
 
-// frameSeek is the seek of the frame shown at the moment: a quarter of a frame earlier (the accurate seek drops the
-// frames before it), not before 0.
+// frameSeek is the seek of the frame shown at the moment (the frame floor(at × rate), with frameSlack of a frame
+// forgiven for a moment rounded to milliseconds): a quarter of a frame before its start, as the accurate seek drops
+// the frames that start before the seek; not before 0.
 func frameSeek(at, frameRate float64) float64 {
-	const quarter = 0.25
+	const (
+		quarter    = 0.25
+		frameSlack = 0.05
+	)
 
 	if frameRate <= 0 {
 		return max(at, 0)
 	}
 
-	return max(at-quarter/frameRate, 0)
+	start := math.Floor(at*frameRate+frameSlack) / frameRate
+
+	return max(start-quarter/frameRate, 0)
 }
 
 // frameFilter is the filter of a frame and the directory ffmpeg runs in (the font's, for drawtext; empty without a

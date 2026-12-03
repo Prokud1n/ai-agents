@@ -43,10 +43,10 @@ func roundTimeline() *Timeline {
 		Duration: roundDuration, FPS: "30/1",
 		Parts: []TimelinePart{{Kind: MainPartKind, From: w0, To: w3, SrcStart: 0, SrcEnd: roundDuration, ReelEnd: roundDuration, Zoom: 1}},
 		Joints: []TimelineJoint{
-			{ReelTime: 1.85, WordBefore: w1, WordAfter: w2, Kind: CutJointKind},
+			{ReelTime: 1.85, WordBefore: idW1, WordAfter: w2, Kind: CutJointKind},
 			{ReelTime: 3.25, WordBefore: w3, WordAfter: w3, Kind: PauseJointKind},
 		},
-		Subtitles: []TimelineSubtitle{{Index: 0, Text: oneTwo, ReelStart: 0.25, ReelEnd: 1.5}, {Index: 1, Text: "три четыре", ReelStart: 2.1, ReelEnd: 3.6}},
+		Subtitles: []TimelineSubtitle{{Index: 0, Text: oneTwo, ReelStart: 0.25, ReelEnd: 1.5}, {Index: 1, Text: "планка растяжка", ReelStart: 2.1, ReelEnd: 3.6}},
 		Titles:    []TimelineTitle{{Index: 0, Kind: SectionTitleKind, Text: "ТРИ", ReelStart: 2.3, ReelEnd: 3.6}},
 		Hook:      &TimelineHook{ReelStart: 0, ReelEnd: 2, Lines: []string{"ХУК"}},
 	}
@@ -62,7 +62,7 @@ func roundCut() *Cut {
 	return &Cut{
 		Version:   CutVersion,
 		Segments:  []CutSegment{{From: w0, To: w3, Zoom: 1}},
-		Subtitles: []Subtitle{{Text: oneTwo, From: w0, To: w1}, {Text: "три четыре", From: w2, To: w3}},
+		Subtitles: []Subtitle{{Text: oneTwo, From: w0, To: idW1}, {Text: "планка растяжка", From: w2, To: w3}},
 		Titles:    []Title{{Text: "ТРИ", Kind: SectionTitleKind, At: w2, Until: UntilEnd}},
 	}
 }
@@ -110,6 +110,7 @@ func TestMeasureWithFFmpeg(t *testing.T) {
 	m := result.Measure
 	assert.Equal(t, m, saved)
 	assert.Equal(t, ReelThreshold, result.ThresholdSource, "no levels.json in the run")
+	assert.Equal(t, ReelThreshold, m.ThresholdSource)
 	assert.InDelta(t, roundDuration, m.Duration, 0.1)
 	require.NotNil(t, m.Loudness)
 	assert.Negative(t, m.Loudness.Integrated)
@@ -127,9 +128,12 @@ func TestMeasureWithFFmpeg(t *testing.T) {
 	assert.InDelta(t, 0.05, m.Subtitles[0].Lag, 0.04, "shown 0.05 s after the tone")
 	assert.InDelta(t, -0.1, m.Subtitles[1].Lag, 0.04, "shown 0.1 s before the tone")
 	assert.InDelta(t, 1.25, m.Subtitles[0].Shown, 1e-9)
+	assert.Equal(t, SoundOnsetSource, m.Subtitles[0].Onset, "the tone starts after silence: found by the sound")
+	assert.Equal(t, SoundOnsetSource, m.Subtitles[1].Onset)
 
 	require.Len(t, m.Titles, 1)
 	assert.InDelta(t, 0.1, m.Titles[0].Lag, 0.04)
+	assert.Equal(t, SoundOnsetSource, m.Titles[0].Onset)
 
 	assert.NotNil(t, m.Luma)
 }
@@ -172,9 +176,12 @@ func TestMeasureWithoutContrast(t *testing.T) {
 		assert.Zero(t, j.Threshold)
 	}
 
-	assert.Equal(t, []MeasureSubtitle{{Index: 0, Lag: 0.05, Shown: 1.25}, {Index: 1, Lag: -0.1, Shown: 1.5}}, m.Subtitles,
-		"the onsets are the starts by Whisper")
-	assert.Equal(t, []MeasureTitle{{Index: 0, Lag: 0.1}}, m.Titles)
+	assert.Equal(t, []MeasureSubtitle{
+		{Index: 0, Lag: 0.05, Onset: WhisperOnsetSource, Shown: 1.25},
+		{Index: 1, Lag: -0.1, Onset: WhisperOnsetSource, Shown: 1.5},
+	}, m.Subtitles, "the onsets are the starts by Whisper")
+	assert.Equal(t, []MeasureTitle{{Index: 0, Lag: 0.1, Onset: WhisperOnsetSource}}, m.Titles)
+	assert.Equal(t, NoThreshold, m.ThresholdSource)
 
 	data, err := os.ReadFile(filepath.Join(round, MeasureFile))
 	require.NoError(t, err)
@@ -196,7 +203,7 @@ func TestScanTeaserSubtitle(t *testing.T) {
 		Parts: []TimelinePart{{Kind: TeaserPartKind}, {Kind: MainPartKind}},
 		Words: []TimelineWord{
 			{ID: w5, ReelStart: 0.3, ReelEnd: 0.6, Part: 0},
-			{ID: w1, ReelStart: 2.0, ReelEnd: 2.4, Part: 1},
+			{ID: idW1, ReelStart: 2.0, ReelEnd: 2.4, Part: 1},
 			{ID: w5, ReelStart: 4.0, ReelEnd: 4.3, Part: 1},
 		},
 		Subtitles: []TimelineSubtitle{{Index: 0, ReelStart: 0.4, ReelEnd: 0.6}, {Index: 1, ReelStart: 3.9, ReelEnd: 4.3}},
@@ -208,5 +215,8 @@ func TestScanTeaserSubtitle(t *testing.T) {
 
 	got := (&soundScan{}).subtitles(tl, cut)
 
-	assert.Equal(t, []MeasureSubtitle{{Index: 0, Lag: 0.1, Shown: 0.2}, {Index: 1, Lag: -0.1, Shown: 0.4}}, got)
+	assert.Equal(t, []MeasureSubtitle{
+		{Index: 0, Lag: 0.1, Onset: WhisperOnsetSource, Shown: 0.2},
+		{Index: 1, Lag: -0.1, Onset: WhisperOnsetSource, Shown: 0.4},
+	}, got)
 }

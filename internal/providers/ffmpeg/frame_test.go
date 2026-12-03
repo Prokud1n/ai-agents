@@ -46,6 +46,8 @@ func TestFrameSeek(t *testing.T) {
 		expected float64
 	}{
 		{name: "a quarter of a frame back", at: 1, rate: 25, expected: 0.99},
+		{name: "inside a frame: its start", at: 1.03, rate: 25, expected: 0.99},
+		{name: "a moment rounded down to milliseconds", at: 12.333, rate: 30, expected: 12.325},
 		{name: "not before the start", at: 0.001, rate: 25, expected: 0},
 		{name: "no frame rate", at: 2, expected: 2},
 	}
