@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -177,7 +178,7 @@ func (s *soundScan) joints(joints []TimelineJoint) []MeasureJoint {
 		before, after := JointLevels(s.levels, j.ReelTime, JointReach)
 		out = append(out, MeasureJoint{
 			ReelTime: j.ReelTime, Kind: j.Kind, DBBefore: before, DBAfter: after, Threshold: s.threshold,
-			SpeechAtCut: s.on && max(before, after) > s.threshold,
+			SpeechAtCut: s.on && max(before, after) > s.threshold, SameSource: SameSource(j),
 		})
 	}
 
@@ -203,9 +204,14 @@ func (s *soundScan) subtitles(t *Timeline, cut *Cut) []MeasureSubtitle {
 	out := make([]MeasureSubtitle, 0, len(t.Subtitles))
 
 	for _, sub := range t.Subtitles {
-		m := MeasureSubtitle{
-			Index: sub.Index, Onset: NoOnsetSource, Shown: roundTo(sub.ReelEnd-sub.ReelStart, measurePrecision),
+		m := MeasureSubtitle{Index: sub.Index, Onset: NoOnsetSource, UnderHook: sub.UnderHook}
+		if sub.UnderHook == HiddenUnderHook {
+			out = append(out, m)
+
+			continue
 		}
+
+		m.Shown = roundTo(sub.ReelEnd-sub.ReelStart, measurePrecision)
 		if c, ok := element(cut.Subtitles, sub.Index); ok {
 			m.Lag, m.Onset = s.lag(words, wordKey{part: partKind(c.Part), id: c.From}, sub.ReelStart)
 		}
@@ -254,6 +260,15 @@ func element[T any](list []T, i int) (T, bool) {
 	}
 
 	return list[i], true
+}
+
+// sameSourceSlack (s): a joint whose two sides are this close in the source goes on in the source.
+const sameSourceSlack = 0.02
+
+// SameSource: the joint goes on where the source goes on — a change of the zoom between neighbouring pieces, not a
+// splice.
+func SameSource(j TimelineJoint) bool {
+	return math.Abs(j.SrcAfter-j.SrcBefore) <= sameSourceSlack
 }
 
 // wordKey finds a word of the reel: a word of the teaser may be in the main part too.

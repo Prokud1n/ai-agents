@@ -66,13 +66,26 @@ type TimelineWord struct {
 	Part      int     `json:"part"`
 }
 
-// TimelineSubtitle is when a subtitle of cut.json (Index) is shown.
+// TimelineSubtitle is when a subtitle of cut.json (Index) is shown: from the sound of its first word. UnderHook says
+// what the hook did to it (empty: nothing): "shifted" — it started under the hook and is shown from the hook's end,
+// "hidden" — it is wholly under the hook and not shown (its times are where it would be).
 type TimelineSubtitle struct {
-	Index     int     `json:"index"`
-	Text      string  `json:"text"`
-	ReelStart float64 `json:"reel_start"`
-	ReelEnd   float64 `json:"reel_end"`
+	Index     int       `json:"index"`
+	Text      string    `json:"text"`
+	ReelStart float64   `json:"reel_start"`
+	ReelEnd   float64   `json:"reel_end"`
+	UnderHook UnderHook `json:"under_hook,omitempty"`
 }
+
+// UnderHook is what the hook did to a subtitle.
+type UnderHook string
+
+const (
+	// ShiftedUnderHook: the subtitle started under the hook and is shown from its end.
+	ShiftedUnderHook UnderHook = "shifted"
+	// HiddenUnderHook: the subtitle is wholly under the hook and is not shown.
+	HiddenUnderHook UnderHook = "hidden"
+)
 
 // TimelineTitle is when a title of cut.json (Index) is shown.
 type TimelineTitle struct {
@@ -131,6 +144,9 @@ type MeasureJoint struct {
 	DBAfter     float64   `json:"db_after"`
 	Threshold   float64   `json:"threshold"`
 	SpeechAtCut bool      `json:"speech_at_cut"`
+	// SameSource: the reel goes on where the source goes on (src_before = src_after): a change of the zoom between
+	// two neighbouring pieces, not a splice.
+	SameSource bool `json:"same_source,omitempty"`
 }
 
 // MeasureSubtitle: Lag is the start of the subtitle minus the start of the sound of its first word, Shown how long it
@@ -140,6 +156,9 @@ type MeasureSubtitle struct {
 	Lag   float64     `json:"lag"`
 	Onset OnsetSource `json:"onset"`
 	Shown float64     `json:"shown"`
+	// UnderHook is timeline.json's: shifted — shown from the end of the hook (the lag is the hook's), hidden — not shown
+	// (no lag: onset none, lag and shown 0).
+	UnderHook UnderHook `json:"under_hook,omitempty"`
 }
 
 // MeasureTitle: Lag is the start of the title minus the start of the sound of its word At, seconds.

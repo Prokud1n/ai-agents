@@ -66,7 +66,7 @@ func groupSegments(segments []Segment, opts RenderOptions) []inputGroup {
 	groups := []inputGroup{{first: 0, last: 0}}
 
 	for i := 1; i < len(segments); i++ {
-		if segments[i].Start-segments[i-1].End < groupGap {
+		if gap := segments[i].Start - segments[i-1].End; gap > -gridEpsilon && gap < groupGap {
 			groups[len(groups)-1].last = i
 
 			continue
@@ -101,17 +101,25 @@ func inputLimit(frame *SourceFrame) int {
 	return int(min(max(limit, minCutInputs), maxCutInputs))
 }
 
-// mergeGroups joins the groups separated by the shortest gaps until at most limit are left.
+// mergeGroups joins the groups separated by the shortest gaps until at most limit are left. A group that goes back in
+// the source (reel render puts the segments in the order of the reel: a teaser from the end first) is never joined to
+// the one before it — one decoder would have to queue the frames of the later segment until the earlier one is done —
+// so the limit is not kept when only such joints are left (the segments of the rough cut always go forward).
 func mergeGroups(groups []inputGroup, segments []Segment, limit int) []inputGroup {
 	out := append([]inputGroup(nil), groups...)
 
 	for len(out) > limit {
-		shortest := 1
+		shortest := -1
 
-		for i := 2; i < len(out); i++ {
-			if groupGapBefore(out[i], segments) < groupGapBefore(out[shortest], segments) {
+		for i := 1; i < len(out); i++ {
+			gap := groupGapBefore(out[i], segments)
+			if gap > -gridEpsilon && (shortest < 0 || gap < groupGapBefore(out[shortest], segments)) {
 				shortest = i
 			}
+		}
+
+		if shortest < 0 {
+			break
 		}
 
 		merged := inputGroup{first: out[shortest-1].first, last: out[shortest].last}
@@ -179,4 +187,10 @@ func cutInputArgs(src string, groups []inputGroup) []string {
 // streamLabel is "[2:v:0]": the first stream of a kind of the input of a group.
 func streamLabel(input int, kind string) string {
 	return "[" + strconv.Itoa(input) + ":" + kind + ":0]"
+}
+
+// CutInputs is how many inputs the cut decodes and how many the memory budget of the decoders holds (inputLimit): more
+// only when its segments go back in the source (mergeGroups does not join those).
+func CutInputs(segments []Segment, opts RenderOptions) (inputs, limit int) {
+	return len(groupSegments(segments, opts)), inputLimit(opts.Source)
 }

@@ -58,6 +58,14 @@ func TestGroupSegments(t *testing.T) {
 				{first: 1, last: 1, base: 7.5, seek: 7.48, length: 2},
 			},
 		},
+		{
+			name:  "a segment earlier in the source than the one before it (reel render: a teaser first) is another input",
+			input: []Segment{{Start: 20, End: 22}, {Start: 1, End: 2}, {Start: 2.5, End: 3}},
+			expected: []inputGroup{
+				{first: 0, last: 0, base: 19.5, seek: 19.5, length: 3},
+				{first: 1, last: 2, length: 3.5},
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -76,6 +84,24 @@ func TestGroupSegments(t *testing.T) {
 				assert.InDelta(t, want.shift, g.shift, 1e-9, "shift of group %d", i)
 			}
 		})
+	}
+}
+
+// TestGroupSegmentsBackwardLimit: groups that go back in the source are never merged, the limit is not kept then.
+func TestGroupSegmentsBackwardLimit(t *testing.T) {
+	t.Parallel()
+
+	segments := make([]Segment, 0, maxCutInputs+2)
+	for i := range maxCutInputs + 2 {
+		start := 100 - 10*float64(i)
+		segments = append(segments, Segment{Start: start, End: start + 1})
+	}
+
+	got := groupSegments(segments, RenderOptions{})
+	require.Len(t, got, len(segments))
+
+	for i, g := range got {
+		assert.Equal(t, [2]int{i, i}, [2]int{g.first, g.last})
 	}
 }
 

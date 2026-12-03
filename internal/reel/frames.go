@@ -353,6 +353,9 @@ func jointShots(joints []TimelineJoint, frameRate float64) []shot {
 
 	for _, j := range joints {
 		label := formatSeconds(j.ReelTime) + secondsUnit + " " + string(j.Kind)
+		if SameSource(j) {
+			label += " zoom" // no splice: the zoom changes
+		}
 		shots = append(shots,
 			shot{at: j.ReelTime - 1/frameRate, caption: label + " before"},
 			shot{at: j.ReelTime, caption: label + " after"},

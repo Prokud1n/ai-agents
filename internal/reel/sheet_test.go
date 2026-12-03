@@ -107,7 +107,10 @@ func TestPages(t *testing.T) {
 func TestJointShots(t *testing.T) {
 	t.Parallel()
 
-	got := jointShots([]TimelineJoint{{ReelTime: 12.32, Kind: CutJointKind}, {ReelTime: 20, Kind: PauseJointKind}}, 25)
+	got := jointShots([]TimelineJoint{
+		{ReelTime: 12.32, SrcBefore: 14, SrcAfter: 30, Kind: CutJointKind},
+		{ReelTime: 20, SrcBefore: 40, SrcAfter: 41, Kind: PauseJointKind},
+	}, 25)
 
 	assert.Equal(t, []shot{
 		{at: 12.28, caption: "12.32 s cut before"},

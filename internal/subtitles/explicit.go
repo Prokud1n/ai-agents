@@ -1,0 +1,288 @@
+package subtitles
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/Prokud1n/ai-agents/internal/providers/ffmpeg"
+)
+
+// Explicit texts (reel render, W1.2): the editor agent decides every line of the reel and the words it shows, the
+// times come from the words. The document takes them as they are: no orthography, censoring, grouping into phrases or
+// hiding — none of the heuristics of buildDocument. The look and the places are the trainer's style (DefaultStyle).
+
+// explicitJoin: a subtitle that starts within this of the end of the one before it follows it without a fade.
+const explicitJoin = 0.02
+
+// ExplicitData is a reel whose every text and its time are decided (BurnExplicit). Times are seconds of the reel.
+type ExplicitData struct {
+	VideoPath  string
+	OutputPath string // MP4, H.264 + AAC, 1080×1920
+	// Cut renders only its fragments of the video, in the same pass (with ffmpeg.Cut.Framing of the reel).
+	Cut     *ffmpeg.Cut
+	ToneMap bool
+	// Duration of the reel: the top line is shown over all of it.
+	Duration float64
+	// Subtitles are the white lines; "\n" breaks a line.
+	Subtitles []ExplicitSubtitle
+	// FadeEvery: every subtitle fades in (layout.fade_in); false — only one after a gap, as the phrase layout does.
+	FadeEvery bool
+	// Titles are the peach headings, at most one at a time.
+	Titles []ExplicitTitle
+	// Hook is the hook title; nil — none.
+	Hook *ExplicitHook
+	// TopbarLeft and TopbarRight are the texts of the top line (editjob.CheckTopbar); empty — nothing on that side.
+	TopbarLeft  string
+	TopbarRight string
+}
+
+// ExplicitSubtitle is a white subtitle line shown from Start to End.
+type ExplicitSubtitle struct {
+	Text  string
+	Start float64
+	End   float64
+}
+
+// ExplicitTitle is a heading (the Section style) shown from Start to End above the place of the subtitles, or below
+// it with Below; "\n" breaks a line.
+type ExplicitTitle struct {
+	Text  string
+	Start float64
+	End   float64
+	Below bool
+}
+
+// ExplicitHook is the hook title of the Lines (the hook's style, the lines as they are) from Start to End: with
+// Select it appears by the select animation, otherwise it fades in and out at its place.
+type ExplicitHook struct {
+	Lines  []string
+	Start  float64
+	End    float64
+	Select bool
+}
+
+// BurnExplicit renders the explicit texts onto the cut of the video with libass, in the trainer's style.
+func (s *Service) BurnExplicit(ctx context.Context, data *ExplicitData) (*BurnResult, error) {
+	if data.VideoPath == "" || data.OutputPath == "" {
+		return nil, fmt.Errorf("failed to burn subtitles: %w", ErrEmptyPath)
+	}
+
+	style := DefaultStyle()
+
+	report, err := s.burn(ctx, &burnJob{
+		ass: ExplicitDocument(data, &style), video: data.VideoPath, output: data.OutputPath, shade: shade(&style),
+		cut: data.Cut, toneMap: data.ToneMap,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	cues := len(data.Subtitles)
+	result := &BurnResult{
+		Cues: cues, FontFallbacks: fontFallbacks(&style, report.Fonts, cues > 0), MissingGlyphs: report.MissingGlyphs,
+		Fonts: report.Fonts, Sound: report.Sound,
+	}
+	s.logResult(ctx, result)
+
+	return result, nil
+}
+
+// ExplicitDocument is the ASS document of the explicit texts in the style: the subtitles, the headings, the hook and
+// the top line.
+func ExplicitDocument(data *ExplicitData, style *Style) string {
+	var b strings.Builder
+
+	places := make([]titlePlace, 0, len(data.Titles))
+	for _, t := range data.Titles {
+		places = append(places, titlePlaceOf(t, data.Subtitles, style))
+	}
+
+	writeHeader(&b, style, false)
+	writeExplicitSubtitles(&b, data, places, style)
+	b.WriteString(explicitTitleEvents(data.Titles, places, style))
+
+	if data.Hook != nil {
+		b.WriteString(explicitHookEvents(data.Hook, style))
+	}
+
+	branding := &Branding{TopbarLeft: data.TopbarLeft, TopbarRight: data.TopbarRight}
+	b.WriteString(topbarEvents(branding, data.Duration, 0, style))
+
+	return b.String()
+}
+
+// writeExplicitSubtitles writes the subtitles in the Main style at its place (lower under a heading above them that
+// takes their place: titlePlace.subtitles): the lines as they are (escaped, never wrapped: \q2), a line longer than
+// layout.max_line_chars squeezed, a fade in after a gap (or every one with FadeEvery).
+func writeExplicitSubtitles(b *strings.Builder, data *ExplicitData, places []titlePlace, style *Style) {
+	prevEnd := math.Inf(-1)
+
+	for _, sub := range data.Subtitles {
+		if sub.End <= sub.Start {
+			continue
+		}
+
+		fade := 0
+		if data.FadeEvery || sub.Start-prevEnd > explicitJoin {
+			fade = min(style.Layout.FadeIn, int((sub.End-sub.Start)*millisPerSecond)/2)
+		}
+
+		margin := 0
+
+		for i, t := range data.Titles {
+			if t.Start < sub.End && sub.Start < t.End {
+				margin = max(margin, places[i].subtitles)
+			}
+		}
+
+		writeDialogue(b, sub.Start, sub.End, margin, `{\q2`+fadTag(fade, 0)+"}"+explicitLines(sub.Text, style.lineChars()))
+		prevEnd = sub.End
+	}
+}
+
+// explicitLines are the lines of a text joined by \N, escaped, each longer than maxChars squeezed (\fscx).
+func explicitLines(text string, maxChars int) string {
+	lines := strings.Split(text, "\n")
+	out := make([]string, 0, len(lines))
+	prevScale := fullScaleX
+
+	for _, line := range lines {
+		prefix := ""
+		if scale := charsScale(utf8.RuneCountInString(line), maxChars); scale != prevScale {
+			prefix = fmt.Sprintf(`{\fscx%d}`, scale)
+			prevScale = scale
+		}
+
+		out = append(out, prefix+escapeText(line))
+	}
+
+	return strings.Join(out, assLineBreak)
+}
+
+// titlePlace is where a heading stands: its top, px, and the margin of the subtitles shown with it (0: the style's).
+type titlePlace struct {
+	top, subtitles int
+}
+
+// titlePlaceOf places a heading clear of the top line and the subtitles. Above them its bottom is where the style's
+// one-line heading ends (section.margin + size), its lines going up, but its top not over the top line (its band
+// and hook.gap): a heading too tall for the room pushes the subtitles shown with it down, the gap of the style kept
+// between them. Below them its top is hook.gap under the subtitles shown with it (their lines as they are, one
+// without any).
+func titlePlaceOf(t ExplicitTitle, subs []ExplicitSubtitle, style *Style) titlePlace {
+	c, l := &style.Section, &style.Layout
+	height := titleHeight(lineCount(t.Text), c.Size)
+
+	if t.Below {
+		shown := 1
+
+		for _, s := range subs {
+			if s.Start < t.End && t.Start < s.End {
+				shown = max(shown, lineCount(s.Text))
+			}
+		}
+
+		return titlePlace{top: l.MarginTop + int(float64(shown*style.Text.Size)*lineHeightFactor) + style.Hook.Gap}
+	}
+
+	bottom := c.Margin + c.Size
+	place := titlePlace{top: max(bottom-height, topbarBottom(style)+style.Hook.Gap)}
+
+	if gap := max(l.MarginTop-bottom, 0); place.top+height+gap > l.MarginTop {
+		place.subtitles = place.top + height + gap
+	}
+
+	return place
+}
+
+// titleHeight is the height of a heading of the lines, px: the first as tall as the font size, the next ones a line
+// spacing each.
+func titleHeight(lines, size int) int {
+	return size + int(float64((lines-1)*size)*lineHeightFactor)
+}
+
+// lineCount is the number of lines of a text ("\n" breaks a line).
+func lineCount(text string) int {
+	return strings.Count(text, "\n") + 1
+}
+
+// topbarBottom is the bottom of the band of the top line, px (the top safe zone without one).
+func topbarBottom(style *Style) int {
+	if !style.Topbar.Enabled {
+		return SafeZoneTop
+	}
+
+	_, bottom := style.topbarSpan()
+
+	return bottom
+}
+
+// explicitTitleEvents are the headings in the Section style at their places (titlePlaceOf), centered, fading in and
+// out, never wrapped.
+func explicitTitleEvents(titles []ExplicitTitle, places []titlePlace, style *Style) string {
+	c := &style.Section
+
+	var b strings.Builder
+
+	for i, t := range titles {
+		if t.End <= t.Start {
+			continue
+		}
+
+		fade := min(c.Fade, int((t.End-t.Start)*millisPerSecond)/2)
+
+		fmt.Fprintf(&b, "Dialogue: %d,%s,%s,%s,,0,0,0,,{\\an%d\\pos(%d,%d)\\q2%s}%s\n", hookLayer, formatTime(t.Start),
+			formatTime(t.End), sectionStyleName, topAlignment, FrameWidth/2, places[i].top, fadTag(fade, fade),
+			explicitLines(t.Text, style.sectionLineChars()))
+	}
+
+	return b.String()
+}
+
+// explicitHookEvents are the hook of the lines: the select animation, or the hook still at the place where the
+// animation ends (its center and scale), fading in and out.
+func explicitHookEvents(h *ExplicitHook, style *Style) string {
+	words, lines := hookLineWords(h.Lines)
+	if len(words) == 0 || h.End <= h.Start {
+		return ""
+	}
+
+	if h.Select {
+		return selectEventsOf(words, lines, selectTimesFrom(h.Start, h.End, style), style)
+	}
+
+	sel := selectionOf(words, lines, style)
+	fade := min(style.Hook.Fade, int((h.End-h.Start)*millisPerSecond)/2)
+
+	var text strings.Builder
+
+	for i, line := range lines {
+		if i > 0 {
+			text.WriteString(assLineBreak)
+		}
+
+		writeHookWords(&text, words, line, [2]int{}, &style.Hook)
+	}
+
+	return fmt.Sprintf("Dialogue: %d,%s,%s,%s,,0,0,0,,{\\an5%s%s%s}%s\n", hookLayer, formatTime(h.Start),
+		formatTime(h.End), hookStyleName, placeTags(sel.center, sel.center, 0), scaleTags(float64(sel.scale)),
+		fadTag(fade, fade), text.String())
+}
+
+// hookLineWords are the words of the lines and every line as [from, to) of them; empty lines are skipped.
+func hookLineWords(lines []string) (words []string, ranges [][2]int) {
+	for _, line := range lines {
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+
+		ranges = append(ranges, [2]int{len(words), len(words) + len(fields)})
+		words = append(words, fields...)
+	}
+
+	return words, ranges
+}

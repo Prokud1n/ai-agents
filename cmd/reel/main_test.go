@@ -69,8 +69,8 @@ func TestRunDispatch(t *testing.T) {
 			stderr: []string{"flag provided but not defined: -x"},
 		},
 		{
-			name: "render is a stub", args: []string{renderName, flagCut, "cut.json"}, expectedCode: exitFailure,
-			stderr: []string{"reel render: render: not implemented yet (W1.2/W1.3)"},
+			name: "render without -out", args: []string{renderName, flagCut, "cut.json"}, expectedCode: exitUsage,
+			stderr: []string{"usage: reel render", "missing required flag: -out"},
 		},
 		{
 			name: "measure needs a round", args: []string{measureName}, expectedCode: exitUsage,

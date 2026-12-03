@@ -874,6 +874,7 @@ CRITICAL, затем HIGH; таблица кругов — длина, верд�
 make reel ARGS="help"                                                   # список команд
 make reel ARGS="transcribe -in edits/clip/src.mov -out edits/clip"     # transcript.json, levels.json, source.json
 make reel ARGS="validate -cut edits/clip/v1/cut.json"                  # проверка решения агента; ошибки — код 1
+make reel ARGS="render -cut edits/clip/v1/cut.json -out edits/clip/v1" # рилс по cut.json: reel.mp4 и timeline.json
 make reel ARGS="measure -dir edits/clip/v1"                            # measure.json: громкость, паузы, стыки, лаг текстов, свет
 make reel ARGS="retranscribe -dir edits/clip/v1"                       # retranscribe.json: Whisper по рилс против задуманного (платно)
 make reel ARGS="frames -dir edits/clip/v1 [-at 12.5,30]"               # листы кадров в v1/frames/ (joints, text, overview, extra)
@@ -885,6 +886,12 @@ make reel ARGS="frames -dir edits/clip -at 12.5,40.2"                  # кад�
 Коды выхода: 0 — успех, 1 — `cut.json` невалиден, 2 — ошибка командной строки, 3 — сбой команды (нет файлов,
 ffmpeg, Whisper).
 
+`render` (W1.2) исполняет `cut.json` точно: тизер и куски в порядке рилс, границы кусков и сжатие пауз внутри них —
+по уровню звука (`levels.json`), зумы кусков и хука, ч/б тизер, нейтральный цвет, −15 LUFS, субтитры, заголовки, хук и
+верхняя строка стиля тренера (`REELS_TOPBAR_LEFT`/`_RIGHT`, по умолчанию её тексты); тексты — как написаны в
+`cut.json`. Пишет `reel.mp4` и `timeline.json` (где в рилс каждая часть, стык, слово и текст); в stdout — сводка.
+Пословное проявление субтитров, печать хука и линии скорости — пока нет (W1.5): фраза целиком с проявлением, хук
+статично.
 `measure`, `retranscribe` и `frames` (W1.3) — объективные данные для контролёра; читают `reel.mp4`, `timeline.json` и
 `cut.json` круга и `levels.json`/`transcript.json` из родительского каталога. Порог речи рилс в `measure` — порог
 исходника, сдвинутый на разницу громкости рилс и исходника (у рилс сжаты паузы, и его собственная статистика завышает
@@ -892,7 +899,6 @@ ffmpeg, Whisper).
 `assets/fonts` (`SUBTITLES_FONTS_DIR`); без drawtext в ffmpeg — кадры без подписей и предупреждение; пути листов — в stdout.
 На листе ≤ 12 кадров, дальше — страницы `joints-2.png`, `overview-2.png`…; `-at` на круге с готовыми листами делает
 только `extra*.png`. В `measure.json` у лагов `onset` — `sound` (по уровню) или `whisper` (звук не нашёлся).
-`render` пока отвечает «not implemented yet» (задача W1.2).
 
 ## Разработка
 

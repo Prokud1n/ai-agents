@@ -153,7 +153,7 @@ func TestFramesJointSidesWithFFmpeg(t *testing.T) {
 	round := t.TempDir()
 	makeJointVideo(t, filepath.Join(round, ReelFile))
 	require.NoError(t, Save(filepath.Join(round, TimelineFile), &Timeline{
-		Duration: 4, FPS: "30/1", Joints: []TimelineJoint{{ReelTime: 2, Kind: CutJointKind}},
+		Duration: 4, FPS: "30/1", Joints: []TimelineJoint{{ReelTime: 2, SrcBefore: 2, SrcAfter: 10, Kind: CutJointKind}},
 	}))
 
 	result, err := newTestFramer().Frames(t.Context(), &FramesData{Dir: round})

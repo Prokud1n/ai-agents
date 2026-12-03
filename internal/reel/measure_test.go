@@ -43,8 +43,8 @@ func roundTimeline() *Timeline {
 		Duration: roundDuration, FPS: "30/1",
 		Parts: []TimelinePart{{Kind: MainPartKind, From: w0, To: w3, SrcStart: 0, SrcEnd: roundDuration, ReelEnd: roundDuration, Zoom: 1}},
 		Joints: []TimelineJoint{
-			{ReelTime: 1.85, WordBefore: idW1, WordAfter: w2, Kind: CutJointKind},
-			{ReelTime: 3.25, WordBefore: w3, WordAfter: w3, Kind: PauseJointKind},
+			{ReelTime: 1.85, SrcBefore: 1.85, SrcAfter: 7.5, WordBefore: idW1, WordAfter: w2, Kind: CutJointKind},
+			{ReelTime: 3.25, SrcBefore: 9, SrcAfter: 9.6, WordBefore: w3, WordAfter: w3, Kind: PauseJointKind},
 		},
 		Subtitles: []TimelineSubtitle{{Index: 0, Text: oneTwo, ReelStart: 0.25, ReelEnd: 1.5}, {Index: 1, Text: "планка растяжка", ReelStart: 2.1, ReelEnd: 3.6}},
 		Titles:    []TimelineTitle{{Index: 0, Kind: SectionTitleKind, Text: "ТРИ", ReelStart: 2.3, ReelEnd: 3.6}},
@@ -219,4 +219,43 @@ func TestScanTeaserSubtitle(t *testing.T) {
 		{Index: 0, Lag: 0.1, Onset: WhisperOnsetSource, Shown: 0.2},
 		{Index: 1, Lag: -0.1, Onset: WhisperOnsetSource, Shown: 0.4},
 	}, got)
+}
+
+func TestScanSameSourceJoint(t *testing.T) {
+	t.Parallel()
+
+	got := (&soundScan{}).joints([]TimelineJoint{
+		{ReelTime: 3, SrcBefore: 10.5, SrcAfter: 10.5, Kind: CutJointKind},  // the zoom changes, the source goes on
+		{ReelTime: 6, SrcBefore: 13.5, SrcAfter: 20.25, Kind: CutJointKind}, // a splice
+	})
+
+	require.Len(t, got, 2)
+	assert.True(t, got[0].SameSource)
+	assert.False(t, got[1].SameSource)
+}
+
+func TestScanSubtitleUnderHook(t *testing.T) {
+	t.Parallel()
+
+	tl := roundTimeline()
+	tl.Subtitles = []TimelineSubtitle{
+		{Index: 0, ReelStart: 2, ReelEnd: 2, UnderHook: HiddenUnderHook},
+		{Index: 1, ReelStart: 2.3, ReelEnd: 3.6, UnderHook: ShiftedUnderHook},
+	}
+
+	got := (&soundScan{}).subtitles(tl, roundCut())
+
+	assert.Equal(t, []MeasureSubtitle{
+		{Index: 0, Onset: NoOnsetSource, UnderHook: HiddenUnderHook},
+		{Index: 1, Lag: 0.1, Onset: WhisperOnsetSource, Shown: 1.3, UnderHook: ShiftedUnderHook},
+	}, got)
+}
+
+func TestSameSourceCaption(t *testing.T) {
+	t.Parallel()
+
+	got := jointShots([]TimelineJoint{{ReelTime: 3, SrcBefore: 10.5, SrcAfter: 10.5, Kind: CutJointKind}}, 25)
+
+	require.Len(t, got, 2)
+	assert.Equal(t, "3.00 s cut zoom before", got[0].caption)
 }
