@@ -153,22 +153,12 @@ jobs:
         env:
           FFMPEG_TESTS_REQUIRED: "1"
         run: |
-          go test -count=1 -v -run 'TestRunner' ./internal/providers/ffmpeg/
+          go test -count=1 -v -run 'TestRunner|TestChildEnv|TestMediaInfoHDR' ./internal/providers/ffmpeg/
           go test -count=1 -v -run 'TestRender' ./internal/roughcut/
           go test -count=1 -v -run 'TestBurnSubtitlesWithFFmpeg|TestBurnReferenceStyleWithFFmpeg|TestBurnTrainerStyleWithFFmpeg' ./internal/subtitles/
           go test -count=1 -v -run TestPrepareWithFFmpeg ./internal/reel/
           go test -count=1 -v -run 'TestMeasureWithFFmpeg|TestFrames.*WithFFmpeg' ./internal/reel/
           go test -count=1 -v -run 'TestRenderWithFFmpeg|TestRenderAnimationsWithFFmpeg|TestRenderGradeWithFFmpeg|TestFramingGraph' ./internal/reel/ ./internal/providers/ffmpeg/
-
-      # The editor's limits (a job waits in the queue, then runs its timeout from the start; no worker → a technical
-      # failure) and the environment ffmpeg gets: shown verbosely, they are the proof of the review's points.
-      - name: Show editor tests
-        run: |
-          go test -count=1 -v -run 'TestExecutor|TestFailureText' ./internal/editor/
-          go test -count=1 -v -run 'TestWorker|TestPipelineToneMapsHDR' ./internal/mediaworker/
-          go test -count=1 -v -run 'TestChildEnv|TestMediaInfoHDR' ./internal/providers/ffmpeg/
-          go test -count=1 -v ./internal/editlocal/ ./cmd/edit-local/
-          go test -count=1 -v -run 'TestEditLocalHasNoTelegram' ./internal/
 
       # Hostile input for kb: PDFs are parsed in real child processes (the test binary re-run as the
       # parser), symlinks inside KB_ROOT lead outside it. The log shows each attack failing as an ordinary
@@ -213,8 +203,7 @@ jobs:
         with:
           go-version-file: go.mod
 
-      # The pipeline of the media worker (TestIntegrationPipeline) renders with the runner's ffmpeg and libass; it runs
-      # against the ffmpeg of the media image too (job media-image).
+      # ffmpeg on the runner, as in check: integration tests of the packages that call it must not find it missing.
       - name: Install ffmpeg
         run: |
           if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
@@ -226,37 +215,6 @@ jobs:
       - name: Integration tests
         run: make test-integration
 
-      # The media worker runs apart from the app: healthy, as the image's nonroot user, with a read-only root, no
-      # capabilities, no new privileges, and only the allowed variables (an allowlist: anything new in its environment
-      # must be added here on purpose).
-      - name: Check the media worker container
-        shell: bash
-        run: |
-          set -euo pipefail
-          id=$(docker compose ps -q media-worker)
-          docker compose ps media-worker
-          fail() { echo "::error::$*"; exit 1; }
-          [[ "$(docker inspect -f '{{.State.Health.Status}}' "$id")" == healthy ]] || fail "media-worker is not healthy"
-          [[ "$(docker compose exec -T media-worker id -u)" == 65532 ]] || fail "media-worker must run as nonroot"
-          [[ "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$id")" == true ]] || fail "the root filesystem must be read-only"
-          docker inspect -f '{{json .HostConfig.CapDrop}}' "$id" | grep -q '"ALL"' || fail "CapDrop must contain ALL"
-          docker inspect -f '{{json .HostConfig.SecurityOpt}}' "$id" | grep -q 'no-new-privileges' \
-            || fail "SecurityOpt must contain no-new-privileges"
-          allowed=(PATH HOSTNAME HOME TERM SUBTITLES_FONTS_DIR
-            LOG_LEVEL APP_STOP_TIMEOUT REDIS_ADDRESS REDIS_PASSWORD REDIS_DB
-            S3_ENDPOINT S3_ACCESS_KEY S3_SECRET_KEY S3_BUCKET S3_REGION S3_USE_SSL
-            MEDIA_KEY_PREFIX MEDIA_RESULT_PREFIX MEDIA_UPLOAD_TIMEOUT OPENAI_API_KEY OPENAI_BASE_URL WHISPER_LANGUAGE
-            EDITOR_STREAM MEDIA_WORKER_MAX_SOURCE_DURATION MEDIA_WORKER_MAX_SOURCE_SIZE MEDIA_WORKER_FIT
-            MEDIA_WORKER_MIN_SPEECH_SHARE MEDIA_WORKER_LOUDNESS MEDIA_WORKER_DENOISE MEDIA_WORKER_ZOOM MEDIA_WORKER_GRADE
-            MEDIA_WORKER_GRADE_EXPOSURE MEDIA_WORKER_GRADE_TOP FFMPEG_TIMEOUT
-            SUBTITLES_STYLE_FILE MEDIA_WORKER_DIR TMPDIR XDG_CACHE_HOME)
-          docker compose exec -T media-worker env | cut -d= -f1 | sort -u > env-keys.txt
-          echo "media-worker environment: $(tr '\n' ' ' < env-keys.txt)"
-          extra=$(grep -vxF -f <(printf '%s\n' "${allowed[@]}") env-keys.txt || true)
-          [[ -z "$extra" ]] || fail "media-worker has variables outside the allowlist: $extra"
-          docker compose logs --no-log-prefix media-worker | grep -q '"msg":"mediaworker: started"'
-          echo "media-worker: healthy, nonroot, read-only, no capabilities, only allowed variables"
-
       - name: Check that only app and postgres are published, on 127.0.0.1
         run: |
           docker ps --filter label=com.docker.compose.project=ai-agents \
@@ -265,7 +223,7 @@ jobs:
             echo "::error::ports must be published on 127.0.0.1 only"
             exit 1
           fi
-          if grep -E '^(redis|s3|telegram-bot-api|media-worker) .*->' ports.txt; then
+          if grep -E '^(redis|s3|telegram-bot-api) .*->' ports.txt; then
             echo "::error::internal services must not be published"
             exit 1
           fi
@@ -300,7 +258,7 @@ jobs:
           fi
 
       - name: Shellcheck scripts
-        run: shellcheck --version | sed -n 2p && shellcheck -x scripts/m0-check.sh scripts/kb.sh scripts/edit.sh scripts/image-age.sh
+        run: shellcheck --version | sed -n 2p && shellcheck -x scripts/m0-check.sh scripts/kb.sh scripts/image-age.sh
 
       # make kb-* turns a host path inside ./kb into a path under /kb in the container; anything outside fails.
       - name: Knowledge base paths (scripts/kb.sh)
@@ -414,52 +372,6 @@ jobs:
 
           rm -rf kb/_ci
 
-      # make edit (T3.18) in the stack without keys: the binary is in the app image, the arguments and OUT are checked by
-      # scripts/edit.sh, and a real run goes the whole local path — the source mounted read-only, uploaded to S3 under a
-      # synthetic task, the job taken by the media worker — and fails as the bot would without OPENAI_API_KEY, with the
-      # trainer's text and no state.json (no version made). Nothing reaches Telegram: there are no bot tokens here.
-      - name: Editor without Telegram (make edit)
-        shell: bash
-        run: |
-          set +e
-          fail() { echo "::error::$*"; exit 1; }
-
-          docker run --rm --network none --entrypoint /app/edit-local ai-agents-app:local -h > help.txt 2>&1
-          code=$?
-          cat help.txt
-          [[ $code -eq 0 ]] && grep -q '^usage:' help.txt || fail "edit-local -h: expected usage, exit 0 (got $code)"
-
-          make edit > usage.txt 2>&1
-          code=$?
-          cat usage.txt
-          [[ $code -ne 0 ]] && grep -q 'make edit FILE=' usage.txt || fail "make edit without FILE: expected the usage"
-
-          for bad in / . "$PWD" ./.git ./internal ./edits "$HOME" /home /tmp/a:b; do
-            if scripts/edit.sh check-out "$bad" 2>err.txt; then fail "OUT '$bad' must be rejected"; fi
-            cat err.txt
-          done
-          [[ $(scripts/edit.sh check-out ./edits/x/../ci) == "$PWD/edits/ci" ]] || fail "OUT ./edits/ci must be accepted"
-
-          mkdir -p ci-edit
-          ffmpeg -hide_banner -nostdin -loglevel error -y -f lavfi -i "sine=frequency=440:duration=3" \
-            -f lavfi -i "testsrc=duration=3:size=360x640:rate=30" -c:v mpeg4 -c:a aac -shortest ci-edit/clip.mp4
-          # A lock left by a killed container (its hostname is the container ID): removed with a message.
-          mkdir -p edits/ci && printf '1\n0123456789ab\n2026-01-01T00:00:00Z\n' > edits/ci/.lock
-          timeout 300 make edit FILE=./ci-edit/clip.mp4 OUT=./edits/ci > edit.out 2> edit.err
-          code=$?
-          cat edit.out
-          echo "--- exit $code; stderr:"
-          grep -v '^{' edit.err || true
-          grep -q '^--- make edit ---' edit.out || fail "make edit stopped before the run"
-          [[ $code -ne 0 ]] || fail "make edit without OPENAI_API_KEY must fail"
-          grep -q 'предыдущий запуск прерван, снимаю блокировку' edit.err || fail "the lock of a gone container must be removed"
-          grep -q 'Тренер получил бы: Монтаж сейчас недоступен' edit.err || fail "expected the trainer's text of a technical failure"
-          grep -qE '^Задача: 1[0-9]{18} ' edit.out || fail "expected a synthetic task ID above 10^18"
-          [[ ! -e edits/ci/state.json ]] || fail "a failed version must not write state.json"
-          [[ ! -e edits/ci/.lock ]] || fail "the lock of OUT must be released"
-          [[ -d edits/ci && "$(stat -c %u edits/ci)" == "$(id -u)" ]] || fail "OUT must belong to the user"
-          rm -rf ci-edit edits
-
       # Without keys: environment and stack PASS, LLM, knowledge base, transcription and Telegram SKIP.
       # The script itself exits non-zero on any FAIL; the summary is checked too, so a step that is
       # silently skipped (or one that starts needing a key) is caught here.
@@ -497,24 +409,18 @@ jobs:
       - name: Build media image
         run: docker build --target media -t ai-agents-media:ci .
 
-      - name: Check ffmpeg, transcribe, roughcut and subtitles
+      - name: Check ffmpeg and transcribe
         # sed reads all the output (unlike head), so ffmpeg does not die with a broken pipe.
         run: |
           docker run --rm --entrypoint ffmpeg ai-agents-media:ci -hide_banner -version | sed -n 1p
           docker run --rm --entrypoint sh ai-agents-media:ci -c 'ffmpeg -hide_banner -filters | grep -E " ass "'
-          # The HDR tone mapping of the editor (zimg) is in the image's ffmpeg.
+          # The HDR tone mapping (zimg) is in the image's ffmpeg.
           docker run --rm --entrypoint sh ai-agents-media:ci -c 'ffmpeg -hide_banner -filters > /tmp/f && grep -E " zscale " /tmp/f && grep -E " tonemap " /tmp/f'
-          docker run --rm --entrypoint /app/subtitles ai-agents-media:ci -h
           docker run --rm --entrypoint ls ai-agents-media:ci -l /app/fonts
           docker run --rm --entrypoint ffprobe ai-agents-media:ci -hide_banner -version | sed -n 1p
           docker run --rm ai-agents-media:ci -h
-          docker run --rm --entrypoint /app/roughcut ai-agents-media:ci -h
           docker run --rm --entrypoint id ai-agents-media:ci
           docker run --rm --entrypoint sh ai-agents-media:ci -c 'pwd && touch probe && echo "workdir is writable"'
-          # Without a heartbeat the worker is unhealthy (the compose healthcheck).
-          if docker run --rm -e MEDIA_WORKER_DIR=/work --entrypoint /app/media-worker ai-agents-media:ci healthcheck; then
-            echo "::error::media-worker healthcheck must fail without a heartbeat"; exit 1
-          fi
 
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
@@ -536,52 +442,6 @@ jobs:
           CGO_ENABLED=0 go test -c -o roughcut.test ./internal/roughcut
           docker run --rm -e FFMPEG_TESTS_REQUIRED=1 -v "$PWD/roughcut.test:/app/roughcut.test:ro" \
             --entrypoint /app/roughcut.test ai-agents-media:ci -test.v -test.count=1 -test.run 'TestRender'
-
-      - name: Rough cut a generated clip with the roughcut binary
-        # Tone "words" at 0.5-1.0, 1.1-1.6 (a filler), 3.0-3.5 and 3.6-4.2 s; the transcript is given, so no API key
-        # is needed. Expected: 3 kept words, ~2.1 s of video, no pause longer than 0.4 s, all output files.
-        run: |
-          docker run --rm --entrypoint sh ai-agents-media:ci -c '
-            set -e
-            cd /tmp
-            ffmpeg -hide_banner -nostdin -loglevel error -y \
-              -f lavfi -i "aevalsrc=if(between(t\,0.5\,1)+between(t\,1.1\,1.6)+between(t\,3\,3.5)+between(t\,3.6\,4.2)\,0.5*sin(2*PI*440*t)\,0):s=48000:d=6" \
-              -f lavfi -i "testsrc=duration=6:size=360x640:rate=30" -c:v mpeg4 -c:a aac -shortest clip.mp4
-            printf "%s" "{\"language\":\"ru\",\"duration\":6,\"text\":\"\",\"segments\":[],\"words\":[
-              {\"word\":\"привет\",\"start\":0.5,\"end\":1},{\"word\":\"эээ\",\"start\":1.1,\"end\":1.6},
-              {\"word\":\"это\",\"start\":3,\"end\":3.5},{\"word\":\"тест\",\"start\":3.6,\"end\":4.2}]}" > t.json
-            /app/roughcut -in clip.mp4 -transcript t.json -out plan -plan-only
-            test ! -e plan/roughcut.mp4
-            /app/roughcut -in clip.mp4 -transcript t.json -out cut
-            ls -l cut
-            cat cut/decisions.log
-            test -s cut/plan.json && test -s cut/transcript.json && test -s cut/decisions.log
-            ffprobe -v error -show_entries stream=codec_name,width,height -of csv=p=0 cut/roughcut.mp4 | tee streams.txt
-            grep -qx "h264,360,640" streams.txt && grep -qx "aac" streams.txt
-            d=$(ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 cut/roughcut.mp4)
-            echo "duration: $d"
-            awk -v d="$d" "BEGIN { exit !(d > 1.9 && d < 2.3) }"
-            ffmpeg -hide_banner -nostdin -i cut/roughcut.mp4 -af silencedetect=noise=-30dB:d=0.4 -f null - 2>&1 \
-              | tee silence.txt | grep silence_ && { echo "pause longer than 0.4 s"; exit 1; }
-            echo "rough cut OK"
-          '
-
-      # Rotation tag (1920x1080 + 90° -> 1080x1920) and a video without sound (refused). Then load: a 1080x1920,
-      # 120 s clip cut into 60 fragments; the container's cgroup memory.peak (roughcut + ffmpeg) must stay under
-      # 800 MiB. The clip is made in a separate run; the cut runs under a 3 GiB container limit, so a regression
-      # shows as a measured number rather than a bare OOM kill.
-      - name: Rough cut rotation, no audio and memory under load
-        run: |
-          data="$RUNNER_TEMP/roughcut-data"
-          mkdir -p "$data" && chmod 777 "$data"
-          run_check() {
-            mode=$1; shift
-            docker run --rm "$@" -v "$PWD/scripts:/scripts:ro" -v "$data:/data" \
-              --entrypoint sh ai-agents-media:ci /scripts/roughcut-image-check.sh "$mode" /data
-          }
-          run_check basic
-          run_check prepare
-          run_check load --memory=3g --memory-swap=3g
 
       # Subtitle rendering against the ffmpeg/libass of the image and the fonts in /app/fonts (SUBTITLES_FONTS_DIR):
       # 1080x1920 output, H.264 + AAC, text outside the Instagram zones, no font fallback; the hook title (T3.15b); the
@@ -621,58 +481,6 @@ jobs:
             -test.v -test.count=1 -test.timeout=30m -test.run 'TestRenderSpeedGrade' | tee grade-bench.txt
           grep -q -- "--- PASS: TestRenderSpeedGrade " grade-bench.txt || { echo "::error::TestRenderSpeedGrade did not pass"; exit 1; }
           grep -E 'render speed' grade-bench.txt | sed 's/^ *//' >> "$GITHUB_STEP_SUMMARY"
-
-      # The editor's pipeline end to end (download → probe → rough cut → subtitles and export in one pass → upload) with
-      # the ffmpeg, libass and fonts of the image; the speech recognition and S3 are faked. Checks the Instagram export,
-      # the workout plan with the exercise title (the Title style on its box), the muted reel, a dense talk and the hook
-      # title (TestIntegrationHookRender: TestIntegrationHookTitle needs Redis and S3, it runs in compose-smoke).
-      - name: Run the media worker pipeline inside the media image
-        run: |
-          CGO_ENABLED=0 go test -c -o mediaworker.test ./internal/mediaworker
-          docker run --rm -e INTEGRATION=1 -v "$PWD/mediaworker.test:/app/mediaworker.test:ro" \
-            --entrypoint /app/mediaworker.test ai-agents-media:ci -test.v -test.count=1 \
-            -test.run 'TestIntegrationPipeline|TestIntegrationWorkout|TestIntegrationNoSpeech|TestIntegrationTalkRendersAtOnce|TestIntegrationHookRender|TestIntegrationGradeDefaults' \
-            | tee pipeline.txt
-          for test in TestIntegrationPipeline TestIntegrationWorkoutKeepsPauses TestIntegrationNoSpeechIsPlanned \
-            TestIntegrationTalkRendersAtOnce TestIntegrationHookRender TestIntegrationGradeDefaults; do
-            grep -q -- "--- PASS: $test " pipeline.txt || { echo "::error::$test did not pass"; exit 1; }
-          done
-          if grep -q -- '--- SKIP' pipeline.txt; then echo "::error::the pipeline test was skipped"; exit 1; fi
-
-      - name: Burn subtitles into a generated clip with the CLI
-        run: |
-          docker run --rm --entrypoint sh ai-agents-media:ci -c '
-            set -e
-            ffmpeg -hide_banner -nostdin -loglevel error -y \
-              -f lavfi -i "sine=frequency=440:duration=3" \
-              -f lavfi -i "testsrc2=duration=3:size=720x1280:rate=25" \
-              -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest /tmp/clip.mp4
-            cat > /tmp/result.json <<JSON
-          {"language":"ru","duration":3,"text":"Делаем 3 подхода по 10 повторений!",
-           "segments":[{"start":0.2,"end":2.6,"text":"Делаем 3 подхода по 10 повторений!"}],
-           "words":[{"word":"Делаем","start":0.2,"end":0.6},{"word":"3","start":0.7,"end":0.9},
-                    {"word":"подхода","start":0.9,"end":1.4},{"word":"по","start":1.5,"end":1.6},
-                    {"word":"10","start":1.6,"end":1.9},{"word":"повторений","start":1.9,"end":2.6}]}
-          JSON
-            /app/subtitles -transcript /tmp/result.json -out /tmp/subtitles.ass -ass-only
-            grep -q "PlayResY: 1920" /tmp/subtitles.ass
-            grep -q ",Main,,0,0,0,,{.fad(200,0)}делаем 3 подхода" /tmp/subtitles.ass
-            if grep -q "ПОДХОДА" /tmp/subtitles.ass; then echo "no accents in the default style"; exit 1; fi
-            /app/subtitles -transcript /tmp/result.json -style /app/subtitles-style-words.yaml -out /tmp/words.ass -ass-only
-            grep -q ",Word,,0,0,0,,{.q2}3 подхода" /tmp/words.ass
-            /app/subtitles -transcript /tmp/result.json -style /app/subtitles-style-phrase.yaml -out /tmp/phrase.ass -ass-only
-            grep -q "ПОДХОДА" /tmp/phrase.ass
-            /app/subtitles -in /tmp/clip.mp4 -transcript /tmp/result.json -out /tmp/reel.mp4 -karaoke
-            ffprobe -v error -show_entries stream=codec_type,codec_name,width,height -of csv=p=0 /tmp/reel.mp4
-          ' > subtitles.txt 2>&1 || { cat subtitles.txt; exit 1; }
-          cat subtitles.txt
-          grep -q '^h264,video,1080,1920$' subtitles.txt
-          grep -q '^aac,audio$' subtitles.txt
-          grep -q '"subtitles: video rendered"' subtitles.txt
-          if grep -q 'brand font not found' subtitles.txt; then
-            echo "::error::libass did not use the brand fonts"
-            exit 1
-          fi
 
       - name: Extract audio from a generated clip
         # Without OPENAI_API_KEY transcribe stops before the audio is prepared: the key error comes first.

@@ -27,7 +27,7 @@ type Tool interface {
 	Execute(ctx context.Context, input json.RawMessage) (string, error)
 }
 
-// finalTool is implemented by a tool whose successful call is the answer of the run (the editor's submit_edit, a
+// finalTool is implemented by a tool whose successful call is the answer of the run (the marketer's submit_idea, a
 // structured decision): the run ends right after its result, without another model turn to read it.
 type finalTool interface {
 	EndsRun() bool

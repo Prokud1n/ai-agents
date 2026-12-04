@@ -38,7 +38,7 @@ func handleIdeas(t *testing.T, service *fakeService, backlog *fakeIdeas, event *
 	}
 
 	sender := &fakeSender{}
-	h := NewHandler(service, backlog, sender, &fakeStore{}, slog.New(slog.DiscardHandler))
+	h := NewHandler(service, backlog, sender, slog.New(slog.DiscardHandler))
 	h.location = moscow
 
 	require.NoError(t, h.HandleEvent(t.Context(), event))

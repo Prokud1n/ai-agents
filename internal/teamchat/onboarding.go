@@ -23,7 +23,7 @@ type greeting struct {
 }
 
 // greetings are the greetings of the configured topics: «Планёрка» from the marketer (he answers the commands and the
-// text tasks), «Исходники» and «Продакшн» from the editor (videos go there and his video drafts come there). «Техничка»
+// text tasks), «Исходники» and «Продакшн» from the editor (the topics of his videos; the editing in the chat is paused). «Техничка»
 // gets none: it is not the trainer's.
 func greetings(cfg *config.Telegram) []greeting {
 	all := []greeting{

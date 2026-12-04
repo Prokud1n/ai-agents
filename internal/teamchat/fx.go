@@ -1,7 +1,6 @@
 package teamchat
 
 import (
-	"context"
 	"log/slog"
 	"time"
 
@@ -10,7 +9,6 @@ import (
 	"github.com/Prokud1n/ai-agents/internal/config"
 	"github.com/Prokud1n/ai-agents/internal/gateway"
 	"github.com/Prokud1n/ai-agents/internal/ideas"
-	"github.com/Prokud1n/ai-agents/internal/media"
 	"github.com/Prokud1n/ai-agents/internal/pilot"
 	"github.com/Prokud1n/ai-agents/internal/tasks"
 )
@@ -23,14 +21,14 @@ import (
 // The decoration is outside fx.Module on purpose: a decorator applies to its own scope and the scopes below it,
 // so only at the level of the application options does it reach gateway.Module.
 //
-// Videos are stored with media.Module (needed too), and the editor's reels are taken from it for the drafts;
-// mediaStore is provided outside fx.Private, so a test can replace it with fx.Decorate.
+// The editor's tasks (queued before W3.1) fail at once with an honest answer (EditorRoute in tasks.RoutesGroup).
 //
 // The command menu of the group (gateway.Menu) is replaced the same way. The weekly pilot report runs when
 // PILOT_REPORT_WEEKDAY and PILOT_REPORT_TIME are set; the module needs pilot.Module.
 var Module = fx.Options(
 	fx.Module("teamchat",
-		fx.Provide(newHandler, newNotifier, asMediaStore, newTechReporter, newWeeklyReport),
+		fx.Provide(newHandler, newNotifier, newTechReporter, newWeeklyReport),
+		EditorRoute,
 		fx.Invoke(func(*WeeklyReport) {}),
 	),
 	fx.Decorate(useHandler, useMenu),
@@ -44,7 +42,6 @@ type handlerParams struct {
 	Service   *tasks.Service
 	Ideas     *ideas.Service
 	Sender    *gateway.Sender
-	Files     mediaStore
 	Log       *slog.Logger
 }
 
@@ -57,10 +54,8 @@ func newHandler(p handlerParams, team *config.Team, store *pilot.Service, tech *
 		return nil, err
 	}
 
-	h := NewHandler(p.Service, p.Ideas, p.Sender, p.Files, p.Log)
+	h := NewHandler(p.Service, p.Ideas, p.Sender, p.Log)
 	h.location = location
-	h.productionTopicID = p.Config.ProductionTopicID
-	h.maxFileSize = p.Config.MaxFileSize
 	h.pilot = store
 	h.tech = tech
 	h.admins = adminSet(p.Config.AdminUserIDs)
@@ -75,32 +70,14 @@ func newHandler(p handlerParams, team *config.Team, store *pilot.Service, tech *
 	return h, nil
 }
 
-func asMediaStore(s *media.Store) mediaStore {
-	return s
-}
-
-// newNotifier cleans the outbox on start of the reels a killed app left there (they are sent from it and removed after
-// sending).
-func newNotifier(
-	lc fx.Lifecycle,
-	cfg *config.Telegram,
-	sender *gateway.Sender,
-	files mediaStore,
-	log *slog.Logger,
-) tasks.Notifier {
+// newNotifier: drafts go to Telegram when the gateway is on, otherwise to the log.
+func newNotifier(cfg *config.Telegram, sender *gateway.Sender, log *slog.Logger) tasks.Notifier {
 	if !cfg.Enabled() {
 		return tasks.NewLogNotifier(log)
 	}
 
-	lc.Append(fx.StartHook(func(ctx context.Context) {
-		cleanOutbox(ctx, cfg.OutboxDir, log)
-	}))
-
 	n := NewNotifier(sender, log)
-	n.videos = &videoDrafts{
-		sender: sender, files: files, outboxDir: cfg.OutboxDir, maxFileSize: cfg.MaxFileSize,
-		productionTopicID: cfg.ProductionTopicID,
-	}
+	n.productionTopicID = cfg.ProductionTopicID
 
 	return n
 }

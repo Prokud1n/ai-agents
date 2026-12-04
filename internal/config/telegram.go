@@ -47,8 +47,8 @@ type Telegram struct {
 	RetryMaxDelay  time.Duration `env:"TELEGRAM_RETRY_MAX_DELAY"  envDefault:"30s"`
 	// Workers is how many incoming events without a file download are handled at once.
 	Workers int `env:"TELEGRAM_WORKERS" envDefault:"4"`
-	// MediaWorkers is how many events with a file download (a video for the editor) are handled at once, in
-	// slots of their own: videos never delay text messages.
+	// MediaWorkers is how many events with a file download are handled at once, in slots of their own: files never
+	// delay text messages. The team chat downloads no file now (teamchat.Handler.WantsMedia).
 	MediaWorkers int `env:"TELEGRAM_MEDIA_WORKERS" envDefault:"2"`
 }
 

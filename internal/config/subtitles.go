@@ -7,7 +7,7 @@ import (
 	"go.uber.org/fx"
 )
 
-// Subtitles configures the subtitle renderer (the Montage agent, cmd/subtitles).
+// Subtitles configures the subtitle renderer (internal/subtitles: reel render).
 type Subtitles struct {
 	// Directory with the subtitle fonts (TTF/OTF); relative to the working directory. The media image sets /app/fonts.
 	FontsDir string `env:"SUBTITLES_FONTS_DIR" envDefault:"assets/fonts"`
@@ -15,7 +15,7 @@ type Subtitles struct {
 	StyleFile string `env:"SUBTITLES_STYLE_FILE"`
 }
 
-// SubtitlesCommand is the config of the standalone subtitles command: ffmpeg and the subtitle settings only.
+// SubtitlesCommand is the config of reel measure and reel frames: ffmpeg and the subtitle settings only.
 type SubtitlesCommand struct {
 	fx.Out
 
