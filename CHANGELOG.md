@@ -667,6 +667,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Editor workflow after the live run of 04.12 (W2.4, documents and prompts only): the topic and the coloured hook text
+  are preferably 2 lines of at most 20 characters (3 only when it does not fit otherwise); the teaser is 2–3.5 s and a
+  close-up (`opening.teaser.zoom` about 1.3), and so is the climax that repeats the teaser or turns the reel; a question
+  or a short phrase that fits in 2 lines is one subtitle of 2 lines, not two in a row (the critic's M1). When the critic
+  approves but a MEDIUM finding names a fix in `cut.json`, `/reel` and `/reel-fix` run one more round with it (marked
+  «доп. круг по MEDIUM» in `report.md`); a new version with CRITICAL or HIGH does not replace the approved one. A hook or
+  topic line of up to 20 characters that overflows the frame is a `[render]` finding — the editor splits a line only
+  when `reel validate` reports its width. A word Whisper merged from a repeat or a stammer (`suspect`/`bursts` in
+  `transcript.json`, `measure.suspect_words`) is taken from another take or cut by the editor, and is a HIGH H1 for the
+  critic unless there is no other take and the word is only stretched.
 - `reel` (W2.2): `subtitle_reveal` left empty is `phrase` (it was `words`); the words not said yet are 45 % more
   transparent than the style (seen at about 55 %, were 65 % — almost unseen on a light wall); a subtitle starting under
   the hook is no longer shifted to its end or hidden (`under_hook` `shifted`/`hidden` are gone). At a joint of a reel the
