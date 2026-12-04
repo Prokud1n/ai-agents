@@ -2,6 +2,9 @@
 
 Команда ИИ-агентов, которая ведёт Instagram фитнес-тренера; тренер общается с агентами в Telegram.
 
+Документация — [docs/README.md](docs/README.md): что где лежит, состояние продукта, план, бэклог. Монтажёр (монтаж рилс
+агентами Claude Code) — [docs/EDITOR-WORKFLOW.md](docs/EDITOR-WORKFLOW.md).
+
 ## Локальный запуск
 
 Нужны Docker и Docker Compose v2.
@@ -138,6 +141,11 @@ Code (`/reel`, раздел «Workflow Монтажёра» ниже). Паке�
 `media-image` — с ffmpeg образа `media`).
 
 ## Субтитры
+
+> **Устаревший раздел.** Ниже описан продуктовый путь `subtitles.BurnSubtitles` и `style.yaml` удалённого Монтажёра;
+> его код ещё в репозитории и уходит в W3.2. `reel render` рисует тексты своим путём (`BurnExplicit`,
+> `subtitles.ExplicitStyle`) по решениям агентов; актуальный стиль — `workflow/editor/style.md` и
+> [docs/EDITOR-WORKFLOW.md](docs/EDITOR-WORKFLOW.md). Шрифты (абзац ниже) по-прежнему нужны `reel render`.
 
 Рендер — ASS через libass (фильтр `ass` в ffmpeg), шрифты — из `SUBTITLES_FONTS_DIR` (`assets/fonts`: Manrope Medium и
 Fira Sans Extra Condensed ExtraBold, обе под SIL OFL; лицензии и источники с sha256 — рядом, в `SOURCES.txt`).
@@ -475,6 +483,8 @@ queued → running → awaiting_approval → approved | rejected
 Ручная проверка M1 по шагам — [docs/SETUP.md](docs/SETUP.md#ручная-проверка-m1).
 
 ## Workflow Монтажёра (прототип)
+
+Обзор, история решений, итоги прогонов и план — [docs/EDITOR-WORKFLOW.md](docs/EDITOR-WORKFLOW.md). Здесь — как запускать.
 
 Монтаж рилс агентами Claude Code (продуктовый Монтажёр в Telegram удалён в W3.1) — без Docker, Telegram, Postgres, Redis и S3. Агенты
 решают содержание (что оставить, хук, субтитры, заголовки, зумы) и пишут `cut.json`; программа `cmd/reel` только

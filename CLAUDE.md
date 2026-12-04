@@ -2,6 +2,8 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+Документация проекта — `docs/README.md` (карта: состояние продукта, план, бэклог, установка). Монтажёр — `docs/EDITOR-WORKFLOW.md`.
+
 Общие правила для агентов и код-стайл подключаются целиком:
 
 @AGENTS.md
@@ -182,7 +184,7 @@ S3 (`providers/s3`, RustFS в compose, проверка в `/readyz`) остал
 
 ### Workflow Монтажёра: команды и агенты (W1.4)
 
-Рядом с продуктовым Монтажёром (его не трогает) — монтаж агентами Claude Code на Mac владельца: `claude` в корне,
+Монтаж агентами Claude Code на Mac владельца (продуктовый Монтажёр удалён в W3.1; обзор — `docs/EDITOR-WORKFLOW.md`): `claude` в корне,
 `/reel <видео> [подпись]` и `/reel-fix <slug> <правка>` (`.claude/commands/reel*.md` — оркестратор: круги ≤ 3,
 validate → render → measure/retranscribe/frames, отчёт `edits/<slug>/report.md`), субагенты `.claude/agents/reel-editor.md`
 (пишет `vN/brief.md` и `vN/cut.json`) и `reel-critic.md` (пишет только `vN/review.md`, не читает brief.md и `notes`).
@@ -204,8 +206,7 @@ teaser/main) — общий с `reel validate` (W1.0): меняя одно, ме
 
 ### Workflow Монтажёра (W1)
 
-Прототип рядом с продуктовым конвейером (`agents/editor`, `editplan`, `editor`, `mediaworker`, `make edit` не
-трогаются): решения о содержании рилс (что оставить, текст и разбивка субтитров, хук, заголовки, тизер, зумы)
+Прототип (продуктовый конвейер `agents/editor`, `editplan`, `editor`, `mediaworker`, `make edit` удалён в W3.1): решения о содержании рилс (что оставить, текст и разбивка субтитров, хук, заголовки, тизер, зумы)
 принимают агенты Claude Code и пишут `cut.json`; Go (`cmd/reel`) только исполняет и меряет — **решений о содержании в
 Go нет**, механика (точка разреза по звуку, рендер, цвет, громкость, ASS) остаётся кодом. Контракты — `internal/reel`:
 типы и Load/Save всех файлов прогона `edits/<slug>/` (`Transcript` = `transcription.Result` + `id` `w<индекс>` и
