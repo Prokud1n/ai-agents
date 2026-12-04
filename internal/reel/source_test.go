@@ -34,10 +34,11 @@ func TestNewLevels(t *testing.T) {
 		{
 			name:  "speech over silence",
 			input: levelsOf(speech...),
-			// The threshold: 40 % of the way from the floor to the loud speech, at least 10 dB over the floor.
+			// The threshold: SpeechBelowLoud under the loud speech; the ending — the rough cut's threshold, 40 % of
+			// the way from the floor to the loud speech.
 			expected: &Levels{
 				Window: ffmpeg.LevelWindow, DB: append(repeated(-60, 100), repeated(-20.12, 100)...),
-				Floor: -60, Loud: -20.12, Threshold: -44.05, Contrast: true,
+				Floor: -60, Loud: -20.12, Threshold: -41.12, Ending: -44.05, Contrast: true,
 			},
 		},
 		{
@@ -116,4 +117,26 @@ func TestNewSource(t *testing.T) {
 			assert.Equal(t, tt.expected, NewSource(&info, tt.luma))
 		})
 	}
+}
+
+func TestQuietWords(t *testing.T) {
+	t.Parallel()
+
+	// The room at -80, the loud speech at -20: the threshold of reel render is -41.
+	db := repeated(-80, 400)
+	for i := 100; i < 300; i++ {
+		db[i] = -20
+	}
+
+	for i := 320; i < 340; i++ {
+		db[i] = -40 // a word said quietly: 1 dB over the threshold
+	}
+
+	levels := NewLevels(levelsOf(db...))
+	transcript := spokenTranscript([2]float64{1.0, 1.5}, [2]float64{3.2, 3.4}, [2]float64{3.7, 3.8}, [2]float64{3.9, 3.9})
+	words := []TimelineWord{{ID: w0}, {ID: idW1}, {ID: idW1}, {ID: w2}, {ID: w3}}
+
+	assert.Equal(t, []string{idW1, w2}, quietWords(levels, transcript, words),
+		"each once, a word in the room too, not a word without a time")
+	assert.Empty(t, quietWords(&Levels{}, transcript, words), "no contrast")
 }

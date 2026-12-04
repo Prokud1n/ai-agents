@@ -7,19 +7,35 @@ import (
 	"github.com/Prokud1n/ai-agents/internal/roughcut"
 )
 
+// SpeechBelowLoud (dB): the threshold of speech of the reel tools is at least this far under the loud speech (W1.6,
+// roughcut.SpeechOptions). The share of the range of the rough cut puts it 35–40 dB under the speech on a clean source
+// (the floor 60 dB under it), where breaths and the room between the phrases are heard as speech: they stayed in the
+// tails, the pauses were not compressed. On the source of the first live run the breaths and noises between the words
+// peaked 20.6–40 dB under the loud speech (the breath at a joint — 21.9), every word at most 15.5 dB under it: 21 dB
+// keeps the words with a margin and leaves 34 of 36 breaths out (the rough cut's threshold — 7).
+const SpeechBelowLoud = 21.0
+
+// SpeechOptions are the options of the threshold of speech of reel render and reel measure.
+func SpeechOptions() roughcut.SpeechOptions {
+	return roughcut.SpeechOptions{BelowLoud: SpeechBelowLoud}
+}
+
 // levelPrecision keeps hundredths of a dB in levels.json: far below what the threshold of speech tells, and the file
 // of a 4-minute source stays small (24 000 windows).
 const levelPrecision = 100
 
 // Levels is levels.json: the RMS level of the source sound, dBFS, in Window-second windows from the start of the source
-// (the timeline of the transcript), with the noise floor, the loud speech and the threshold of speech as the rough cut
-// counts them. Without Contrast the sound does not tell speech from silence and Threshold is 0.
+// (the timeline of the transcript), with the noise floor, the loud speech and the threshold of speech of reel render
+// and reel measure (SpeechOptions; breaths and the room are under it). Ending is the threshold of the rough cut: a
+// level between it and Threshold right after the speech is its quiet ending (a fricative, a decay), kept up to
+// roughcut.MaxQuietEnding. Without Contrast the sound does not tell speech from silence and both are 0.
 type Levels struct {
 	Window    float64   `json:"window"`
 	DB        []float64 `json:"db"`
 	Floor     float64   `json:"floor"`
 	Loud      float64   `json:"loud"`
 	Threshold float64   `json:"threshold"`
+	Ending    float64   `json:"ending"`
 	Contrast  bool      `json:"contrast"`
 }
 
@@ -38,7 +54,8 @@ func NewLevels(l *ffmpeg.Levels) *Levels {
 	out.Floor, out.Loud = roundLevel(floor), roundLevel(loud)
 	if roughcut.HasLevelContrast(floor, loud) {
 		out.Contrast = true
-		out.Threshold = roundLevel(roughcut.SpeechThreshold(floor, loud))
+		out.Threshold = roundLevel(SpeechOptions().Threshold(floor, loud))
+		out.Ending = roundLevel(roughcut.SpeechThreshold(floor, loud))
 	}
 
 	return out
@@ -114,4 +131,55 @@ func NewSource(info *ffmpeg.MediaInfo, luma *ffmpeg.Luma) *Source {
 	}
 
 	return s
+}
+
+// NearThreshold (dB): a word of the reel whose loudest window in the source is less than this over the threshold of
+// speech is said quietly — its quiet parts may be taken for silence at a cut (reel render warns).
+const NearThreshold = 3.0
+
+// shortestTimedWord (s): a word Whisper gives a shorter time has no time of its own (misplaced by the recognition): its
+// level tells nothing.
+const shortestTimedWord = 0.05
+
+// quietWords are the ids of the words of the reel (each once, in the order of the reel) whose loudest window in the
+// source is under the threshold of speech of reel render + NearThreshold (not the words without a time of their own,
+// shortestTimedWord); none without the contrast of the levels.
+func quietWords(levels *Levels, t *Transcript, words []TimelineWord) []string {
+	if levels == nil || !levels.Contrast || levels.Window <= 0 {
+		return nil
+	}
+
+	threshold := SpeechOptions().Threshold(levels.Floor, levels.Loud) // a levels.json of before W1.6 has another one
+	seen := make(map[string]bool, len(words))
+
+	var out []string
+
+	for _, w := range words {
+		i, ok := t.WordIndex(w.ID)
+		if !ok || seen[w.ID] {
+			continue
+		}
+
+		seen[w.ID] = true
+		word := t.Words[i]
+
+		if word.End-word.Start >= shortestTimedWord && levels.peak(word.Start, word.End) < threshold+NearThreshold {
+			out = append(out, w.ID)
+		}
+	}
+
+	return out
+}
+
+// peak is the loudest window of [from, to) (at least the window holding from), dBFS.
+func (l *Levels) peak(from, to float64) float64 {
+	first := max(int(math.Floor(from/l.Window)), 0)
+	last := min(max(int(math.Ceil(to/l.Window)), first+1), len(l.DB))
+	loudest := silentLevel
+
+	for i := first; i < last; i++ {
+		loudest = max(loudest, l.DB[i])
+	}
+
+	return loudest
 }

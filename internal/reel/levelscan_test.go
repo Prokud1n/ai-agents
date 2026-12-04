@@ -81,7 +81,7 @@ func TestFindPauses(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.expected, FindPauses(tt.input, thr, MinPause, tt.words))
+			assert.Equal(t, tt.expected, FindPauses(tt.input, SpeechLevel{Threshold: thr, Ending: thr}, MinPause, tt.words))
 		})
 	}
 }
@@ -140,7 +140,7 @@ func TestSoundOnset(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, ok := SoundOnset(tt.input, thr, tt.at, tt.notBefore, OnsetReach)
+			got, ok := SoundOnset(tt.input, SpeechLevel{Threshold: thr, Ending: thr}, tt.at, tt.notBefore, OnsetReach)
 
 			assert.Equal(t, tt.found, ok)
 			assert.InDelta(t, tt.expected, got, 1e-9)
@@ -148,10 +148,95 @@ func TestSoundOnset(t *testing.T) {
 	}
 }
 
+// TestSoundOnsetQuietStart: the quiet start of the sound (under the threshold, over the ending level) is the onset of
+// the word, as reel render counts it; at most roughcut.MaxQuietEnding of it.
+func TestSoundOnsetQuietStart(t *testing.T) {
+	t.Parallel()
+
+	const (
+		ending = -50.0
+		quietS = -45.0 // a fricative before the vowel
+	)
+
+	tests := []struct {
+		name     string
+		quiet    int // windows of the quiet start before the speech at 1.0 s
+		expected float64
+	}{
+		{name: "none: at the speech", expected: 1.0},
+		{name: "a quiet start of 0.05 s", quiet: 5, expected: 0.95},
+		{name: "at most 0.15 s of it", quiet: 25, expected: 0.85},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			l := levelRuns(100, 50)
+			for i := 100 - tt.quiet; i < 100; i++ {
+				l.DB[i] = quietS
+			}
+
+			got, ok := SoundOnset(l, SpeechLevel{Threshold: thr, Ending: ending}, 1.05, 0, OnsetReach)
+
+			assert.True(t, ok)
+			assert.InDelta(t, tt.expected, got, 1e-9)
+		})
+	}
+}
+
+func TestFindPausesWithoutEndings(t *testing.T) {
+	t.Parallel()
+
+	const (
+		ending    = -50.0 // the rough cut's threshold
+		fricative = -45.0 // under thr, over ending
+	)
+
+	// speech 0–0.5 s, a quiet ending of n windows, silence to 0.5 s + quiet windows, speech of 0.3 s
+	withEnding := func(quiet, n int) *ffmpeg.Levels {
+		l := levelRuns(0, 50, quiet, 30)
+		for i := 50; i < 50+n; i++ {
+			l.DB[i] = fricative
+		}
+
+		return l
+	}
+
+	tests := []struct {
+		name     string
+		input    *ffmpeg.Levels
+		expected []MeasurePause
+	}{
+		{
+			name: "the ending of the speech is not in the pause", input: withEnding(70, 10),
+			expected: []MeasurePause{{ReelStart: 0.6, ReelEnd: 1.2, Length: 0.6}},
+		},
+		{
+			name: "at most roughcut.MaxQuietEnding of it", input: withEnding(70, 30),
+			expected: []MeasurePause{{ReelStart: 0.65, ReelEnd: 1.2, Length: 0.55}},
+		},
+		{
+			name: "a short silence after the ending is not a pause", input: withEnding(35, 20),
+			expected: []MeasurePause{},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := FindPauses(tt.input, SpeechLevel{Threshold: thr, Ending: ending}, MinPause, nil)
+			assert.Equal(t, tt.expected, got)
+		})
+	}
+}
+
 func TestSpeechThreshold(t *testing.T) {
 	t.Parallel()
 
-	sourceLevels := &Levels{Threshold: -38, Contrast: true}
+	// The floor 60 dB under the loud speech: the rough cut's threshold -44, the reel's 21 dB under the speech.
+	sourceLevels := &Levels{Floor: -60, Loud: -20, Threshold: -44, Contrast: true}
 	sourceLoudness := &ffmpeg.Loudness{Integrated: -24}
 	reelLoudness := &ffmpeg.Loudness{Integrated: -15}
 
@@ -160,20 +245,21 @@ func TestSpeechThreshold(t *testing.T) {
 		levels         *Levels
 		sourceLoudness *ffmpeg.Loudness
 		reel           *ffmpeg.Levels
-		expected       float64
+		expected       SpeechLevel
 		expectedSource ThresholdSource
 	}{
 		{
-			name: "the source threshold moved by the gain", levels: sourceLevels, sourceLoudness: sourceLoudness,
-			expected: -29, expectedSource: SourceShiftedThreshold,
+			name: "the source threshold of reel render moved by the gain", levels: sourceLevels,
+			sourceLoudness: sourceLoudness, expected: SpeechLevel{Threshold: -32, Ending: -35},
+			expectedSource: SourceShiftedThreshold,
 		},
 		{
 			name: "no source loudness: counted on the reel", levels: sourceLevels, reel: levelRuns(100, 100),
-			expected: -50, expectedSource: ReelThreshold,
+			expected: SpeechLevel{Threshold: -41, Ending: -50}, expectedSource: ReelThreshold,
 		},
 		{
 			name: "the source has no contrast", levels: &Levels{}, sourceLoudness: sourceLoudness, reel: levelRuns(100, 100),
-			expected: -50, expectedSource: ReelThreshold,
+			expected: SpeechLevel{Threshold: -41, Ending: -50}, expectedSource: ReelThreshold,
 		},
 		{name: "nothing to count on", expectedSource: NoThreshold},
 		{
@@ -189,7 +275,8 @@ func TestSpeechThreshold(t *testing.T) {
 			got, source := SpeechThreshold(tt.levels, tt.sourceLoudness, reelLoudness, tt.reel)
 
 			assert.Equal(t, tt.expectedSource, source)
-			assert.InDelta(t, tt.expected, got, 1e-9)
+			assert.InDelta(t, tt.expected.Threshold, got.Threshold, 1e-9)
+			assert.InDelta(t, tt.expected.Ending, got.Ending, 1e-9)
 		})
 	}
 }

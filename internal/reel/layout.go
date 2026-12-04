@@ -96,7 +96,9 @@ func buildLayout(d *layoutData) (*reelLayout, error) {
 		words = append(words, transcription.Word{Word: w.Word, Start: w.Start, End: w.End})
 	}
 
-	l := &reelLayout{teaser: map[int]wordTime{}, main: map[int]wordTime{}, onsets: roughcut.NewOnsets(d.levels)}
+	l := &reelLayout{
+		teaser: map[int]wordTime{}, main: map[int]wordTime{}, onsets: roughcut.NewOnsets(d.levels, SpeechOptions()),
+	}
 	all := pieces(d.cut, d.transcript)
 	mainSeen := false
 
@@ -108,7 +110,7 @@ func buildLayout(d *layoutData) (*reelLayout, error) {
 
 		keep := roughcut.CutSpan(&roughcut.SpanData{
 			Words: words, From: all[i].from, To: all[j].to, Levels: d.levels, Duration: d.duration, FrameRate: d.rate,
-			MaxPause: PauseLimit,
+			MaxPause: PauseLimit, Speech: SpeechOptions(), LastInReel: j == len(all)-1,
 		})
 
 		split := splitRun(keep, words, all[i:j+1], d.rate)

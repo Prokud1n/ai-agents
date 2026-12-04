@@ -83,7 +83,8 @@ func (m *Measurer) Measure(ctx context.Context, dir string) (*MeasureResult, err
 		sourceLoudness = files.transcript.Loudness
 	}
 
-	threshold, source := SpeechThreshold(files.levels, sourceLoudness, loudness, levels)
+	level, source := SpeechThreshold(files.levels, sourceLoudness, loudness, levels)
+	threshold := level.Threshold
 
 	out := &Measure{
 		Duration:        roundTo(duration, measurePrecision),
@@ -95,9 +96,9 @@ func (m *Measurer) Measure(ctx context.Context, dir string) (*MeasureResult, err
 		Luma:   m.luma(ctx, reelPath, duration),
 	}
 
-	scan := &soundScan{levels: levels, threshold: threshold, on: source != NoThreshold}
+	scan := &soundScan{levels: levels, threshold: threshold, ending: level.Ending, on: source != NoThreshold}
 	if scan.on {
-		out.Pauses = FindPauses(levels, threshold, MinPause, files.timeline.Words)
+		out.Pauses = FindPauses(levels, level, MinPause, files.timeline.Words)
 	}
 
 	out.Joints = scan.joints(files.timeline.Joints)
@@ -168,7 +169,9 @@ func (m *Measurer) luma(ctx context.Context, path string, duration float64) *Lum
 type soundScan struct {
 	levels    *ffmpeg.Levels
 	threshold float64
-	on        bool
+	// ending: the level of the quiet start and end of the speech (SpeechLevel.Ending).
+	ending float64
+	on     bool
 }
 
 func (s *soundScan) joints(joints []TimelineJoint) []MeasureJoint {
@@ -192,7 +195,8 @@ func (s *soundScan) onset(w spokenWord) (float64, OnsetSource) {
 		return w.ReelStart, WhisperOnsetSource
 	}
 
-	if at, ok := SoundOnset(s.levels, s.threshold, w.ReelStart, w.prevEnd, OnsetReach); ok {
+	if at, ok := SoundOnset(s.levels, SpeechLevel{Threshold: s.threshold, Ending: s.ending}, w.ReelStart, w.prevEnd,
+		OnsetReach); ok {
 		return at, SoundOnsetSource
 	}
 

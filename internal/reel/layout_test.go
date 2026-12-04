@@ -148,7 +148,8 @@ func assertLayout(t *testing.T, l *reelLayout, transcript *Transcript) {
 	for i, p := range l.parts {
 		assert.InDelta(t, at, p.ReelStart, 1e-3, "part %d starts where the one before ends", i)
 		assert.InDelta(t, math.Round(p.SrcStart*testRate)/testRate, p.SrcStart, 1e-3, "part %d on the grid", i)
-		assert.InDelta(t, p.SrcEnd-p.SrcStart, p.ReelEnd-p.ReelStart, 1e-3)
+		// Four times, each rounded to milliseconds: the lengths may differ by 1 ms.
+		assert.InDelta(t, p.SrcEnd-p.SrcStart, p.ReelEnd-p.ReelStart, 2e-3, "part %d as long as its piece", i)
 		at = p.ReelEnd
 	}
 
@@ -180,6 +181,28 @@ func assertLayout(t *testing.T, l *reelLayout, transcript *Transcript) {
 		assert.Equal(t, w2, j.WordBefore)
 		assert.Equal(t, w3, j.WordAfter)
 	}
+}
+
+// TestBuildLayoutReelEnd: a part followed by another one ends 0.06–0.1 s after the sound of its last word (a joint),
+// the last part of the reel keeps the tail of the end of the source (0.15 s), so the last phrase is not cut short.
+func TestBuildLayoutReelEnd(t *testing.T) {
+	t.Parallel()
+
+	transcript := layoutWords()
+
+	l, err := buildLayout(&layoutData{
+		cut: layoutCut(true), transcript: transcript, levels: spokenLevels(transcript), duration: transcript.Duration,
+		rate: testRate,
+	})
+	require.NoError(t, err)
+
+	soundEnd := transcript.Words[5].End // w5 ends the teaser (w4–w5) and the reel (w0–w5)
+	teaser, last := l.parts[0], l.parts[len(l.parts)-1]
+
+	require.Equal(t, TeaserPartKind, teaser.Kind)
+	assert.LessOrEqual(t, teaser.SrcEnd, soundEnd+0.1+frameDelta, "a joint: the short tail")
+	assert.Equal(t, w5, last.To)
+	assert.GreaterOrEqual(t, last.SrcEnd, soundEnd+0.15-1e-3, "the end of the reel: the decay kept")
 }
 
 func TestBuildLayoutWordsOfTheTeaser(t *testing.T) {
