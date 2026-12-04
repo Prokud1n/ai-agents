@@ -22,6 +22,10 @@ type PrepareResult struct {
 	Files []string
 	// Reused: transcript.json was there and kept (Whisper not called), only the missing files were made.
 	Reused bool
+	// Marked: all the files were there, only the suspect words of transcript.json were marked (W2.3).
+	Marked bool
+	// Suspects is the number of the suspect words of transcript.json (Word.Suspect).
+	Suspects int
 }
 
 // RenderData is the input of Renderer.Render.

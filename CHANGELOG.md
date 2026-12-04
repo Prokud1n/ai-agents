@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `reel` render and measurements by the live run of 04.12 (W2.3): `opening.teaser.zoom` (1.0–1.6, empty — 1.0) zooms
+  the teaser (the camera interface over it is not zoomed). `reel validate` rejects a line of the hook or the topic that
+  is wider than the frame even at the smallest scale (`opening.hook.lines[i]`, `titles[i].text`: break it into more
+  lines; `reel render` only warns) and warns (`warning: …`, not an error) about a teaser longer than 3.5 s by its
+  words. Suspect words: `transcript.json` marks a word with `"bursts": N` (2 or more bursts of speech inside it apart
+  by a silence of 80 ms or more — Whisper merged a repeat) and `"suspect": true` (that, or the word more than twice as
+  long as its letters say); `reel transcribe` adds the marks to an existing `transcript.json` without `-force` (the ids
+  stay). `measure.json` gets `teaser_duration` and `suspect_words`
+  (`[{"id", "reel_start", "reel_end", "bursts", "duration"}]`).
+
 - Editor workflow hook (W2.1): the hook is the first 2–3 s of the reel and only has to catch the viewer — a teaser,
   a coloured hook text with the subtitles under it, or her phrase with subtitles alone (`opening.hook.lines: []`);
   the topic of the reel comes after it (`titles[].kind: topic` and/or her phrase). The trainer sets the hook herself:
@@ -859,6 +869,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `kbtool.SearchTool`; `knowledge.FormatSearchResults` stays for `kb search`.
 
 ### Fixed
+
+- The hook and the topic of `reel render` (W2.3): the width of a line of Fira Sans Extra Condensed ExtraBold is
+  estimated as libass draws it (×0.99 of its advances; the ×0.82 of W2.2 was measured on a line already made smaller),
+  so a topic of two lines of about 19 characters stays in two lines within 90 % of the width at about 84 % of its size
+  instead of being wrapped by libass into a third line; no line of the hook or the topic is ever wrapped (`\q2`). A
+  subtitle shown with the hook or the topic for less than 0.25 s stands at its own place (`under_hook` empty) and does
+  not make the hook or the topic smaller — no jump of 200 px to the next subtitle. A pause inside the teaser is counted
+  from the loud speech, its quiet endings included, and compressed to a breath, so the teaser is not stretched.
 
 - Pauses and joints of `reel render` on a clean source (W1.6): the threshold of speech of `reel render` and
   `reel measure` is at least 21 dB under the loud speech (it was 40 % of the way from the room to the speech, 37 dB

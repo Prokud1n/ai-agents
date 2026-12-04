@@ -16,6 +16,11 @@ const (
 	SubtitleTail = 0.3
 	// MinSubtitleShown: a subtitle is shown at least this long (not into the next one).
 	MinSubtitleShown = 0.6
+	// UnderHookMinOverlap: a subtitle shown with the hook (or the topic title) less than this, seconds, is not under it
+	// (W2.3: one that started 0.03 s before the topic ended stood under it all its 1.9 s, made the topic smaller and
+	// jumped 200 px to the next one): it stands at its own place, and the hook or the topic makes no room for it.
+	// timeline.json (under_hook), render and measure (by timeline.json) count it alike.
+	UnderHookMinOverlap = 0.25
 )
 
 // subtitleTimes are the times of the subtitles of a valid cut: from the start of the sound of the first word (in its
@@ -68,10 +73,11 @@ func subtitleTimes(cut *Cut, t *Transcript, l *reelLayout, hook *TimelineHook) [
 	return out
 }
 
-// underHook marks a subtitle shown while the hook with its lines is: it stands under them (BelowUnderHook), at its time.
-// A hook without lines draws nothing: the subtitles keep their place.
+// underHook marks a subtitle shown while the hook with its lines is, at least UnderHookMinOverlap of it: it stands under
+// them (BelowUnderHook), at its time. A hook without lines draws nothing: the subtitles keep their place.
 func underHook(s TimelineSubtitle, hook *TimelineHook) TimelineSubtitle {
-	if hook == nil || len(hook.Lines) == 0 || s.ReelStart >= hook.ReelEnd || s.ReelEnd <= hook.ReelStart {
+	if hook == nil || len(hook.Lines) == 0 ||
+		min(s.ReelEnd, hook.ReelEnd)-max(s.ReelStart, hook.ReelStart) < UnderHookMinOverlap-timeEpsilon {
 		return s
 	}
 

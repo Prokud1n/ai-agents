@@ -256,6 +256,27 @@ func TestRunValidate(t *testing.T) {
 			stdout:       []string{"segments[0].to: w999 not in transcript\nsegments[1].zoom: 2 is out of 1.0–1.6\n"},
 		},
 		{
+			name: "valid with a warning: a long teaser",
+			cut: `{"version": 1, "opening": {"variant": "teaser", "teaser": {"from": "w30", "to": "w37", "zoom": 1.2},
+				"hook": {"lines": ["ХУК"], "until": "w2", "animation": "select_box", "zoom": 1}},
+				"segments": [{"from": "w0", "to": "w9", "zoom": 1}, {"from": "w20", "to": "w29", "zoom": 1.3}],
+				"subtitles": [], "subtitle_reveal": "phrase", "titles": []}`,
+			expectedCode: exitOK,
+			stdout: []string{
+				"warning: opening.teaser: the teaser is 4.7 s by its words, the style wants at most 3.5 s",
+				"ok: кусков 2",
+			},
+		},
+		{
+			name: "a line of the hook wider than the frame",
+			cut: `{"version": 1, "opening": {"variant": "hook", "hook": {"lines": ["ЖЖЖЖЖЖЖЖЖЖЖЖЖЖЖЖЖЖЖЖЖЖЖЖЖЖЖЖ"],
+				"until": "w2", "animation": "select_box", "zoom": 1}},
+				"segments": [{"from": "w0", "to": "w9", "zoom": 1}], "subtitles": [], "subtitle_reveal": "phrase",
+				"titles": []}`,
+			expectedCode: exitInvalid,
+			stdout:       []string{"opening.hook.lines[0]: the line is 1380 px wide at the smallest scale 50 %"},
+		},
+		{
 			name:         "unknown field",
 			cut:          `{` + opening + `"segments": [], "subtitle": []}`,
 			expectedCode: exitInvalid,

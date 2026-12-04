@@ -26,6 +26,7 @@ func (m *Measure) MarshalJSON() ([]byte, error) {
 	out := plain(*m)
 	out.Pauses, out.Joints = nonNil(out.Pauses), nonNil(out.Joints)
 	out.Subtitles, out.Titles = nonNil(out.Subtitles), nonNil(out.Titles)
+	out.SuspectWords = nonNil(out.SuspectWords)
 
 	return marshal("measure", &out)
 }

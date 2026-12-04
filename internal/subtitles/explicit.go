@@ -17,6 +17,12 @@ import (
 // explicitJoin: a subtitle that starts within this of the end of the one before it follows it without a fade.
 const explicitJoin = 0.02
 
+// noWrap: libass never wraps the line (\q2).
+const noWrap = `\q2`
+
+// overlapEpsilon absorbs the float noise of the times of the reel compared with ExplicitData.MinOverlap, seconds.
+const overlapEpsilon = 1e-9
+
 // ExplicitData is a reel whose every text and its time are decided (BurnExplicit). Times are seconds of the reel.
 type ExplicitData struct {
 	VideoPath  string
@@ -39,6 +45,9 @@ type ExplicitData struct {
 	TopbarRight string
 	// Camera is the time of the interface of a camera over the picture (the teaser, cameraEvents); nil — none.
 	Camera *ExplicitSpan
+	// MinOverlap: a subtitle shown with the hook or a topic title less than this (seconds) is not under it (W2.3): it
+	// stands at its own place, and the hook or the topic makes no room for it; 0 — any overlap.
+	MinOverlap float64
 }
 
 // ExplicitSpan is a time of the reel, seconds.
@@ -115,10 +124,19 @@ func ExplicitDocument(data *ExplicitData, style *Style) string {
 
 	places := make([]titlePlace, 0, len(data.Titles))
 	for _, t := range data.Titles {
-		places = append(places, titlePlaceOf(t, data.Subtitles, style))
+		subs := data.Subtitles
+		if t.Topic {
+			subs = data.subtitlesWith(ExplicitSpan{Start: t.Start, End: t.End})
+		}
+
+		places = append(places, titlePlaceOf(t, subs, style))
 	}
 
-	hook := explicitHookBlock(data.Hook, data.Subtitles, style)
+	var hook *textBlock
+	if data.Hook != nil {
+		hook = explicitHookBlock(data.Hook, data.subtitlesWith(ExplicitSpan{Start: data.Hook.Start, End: data.Hook.End}),
+			style)
+	}
 
 	writeHeader(&b, style, false)
 	writeExplicitSubtitles(&b, data, places, hook, style)
@@ -164,12 +182,17 @@ func writeExplicitSubtitles(
 		margin := 0
 
 		for i, t := range data.Titles {
-			if t.Start < sub.End && sub.Start < t.End {
+			least := 0.0
+			if t.Topic {
+				least = data.MinOverlap
+			}
+
+			if shownWith(sub, ExplicitSpan{Start: t.Start, End: t.End}, least) {
 				margin = max(margin, places[i].subtitles)
 			}
 		}
 
-		if hook != nil && data.Hook.Start < sub.End && sub.Start < data.Hook.End {
+		if hook != nil && shownWith(sub, ExplicitSpan{Start: data.Hook.Start, End: data.Hook.End}, data.MinOverlap) {
 			margin = max(margin, hook.subtitles)
 		}
 
@@ -181,6 +204,26 @@ func writeExplicitSubtitles(
 		writeDialogue(b, sub.Start, sub.End, margin, `{\q2`+fadTag(fade, 0)+"}"+text)
 		prevEnd = sub.End
 	}
+}
+
+// subtitlesWith are the subtitles shown with the hook or a topic title of the span: at least MinOverlap of it.
+func (d *ExplicitData) subtitlesWith(span ExplicitSpan) []ExplicitSubtitle {
+	out := make([]ExplicitSubtitle, 0, len(d.Subtitles))
+
+	for _, s := range d.Subtitles {
+		if shownWith(s, span, d.MinOverlap) {
+			out = append(out, s)
+		}
+	}
+
+	return out
+}
+
+// shownWith: the subtitle is shown with the text of the span, at least least seconds of it (any time with 0).
+func shownWith(s ExplicitSubtitle, span ExplicitSpan, least float64) bool {
+	overlap := min(s.End, span.End) - max(s.Start, span.Start)
+
+	return overlap > 0 && overlap >= least-overlapEpsilon
 }
 
 // explicitLines are the lines of a text joined by \N, escaped, each longer than maxChars squeezed (\fscx).
@@ -318,9 +361,10 @@ func explicitHookEvents(h *ExplicitHook, block *textBlock, style *Style) string 
 	case h.Select:
 		tm := selectTimesFrom(h.Start, h.End, style)
 
+		// libass never wraps the lines of the hook (\q2, W2.3): its scale is fitted to them.
 		return speed + selectEventsAt(&selectHook{words: block.words, lines: block.lines, sel: shifted, tm: tm,
-			look: look}, shadow) + selectEventsAt(&selectHook{words: block.words, lines: block.lines, sel: sel, tm: tm,
-			frame: true}, style)
+			look: noWrap + look}, shadow) + selectEventsAt(&selectHook{words: block.words, lines: block.lines, sel: sel,
+			tm: tm, look: noWrap, frame: true}, style)
 	case h.Typewriter:
 		return speed + typewriterEventsWith(h, block.words, block.lines, &shifted, shadow, look) +
 			typewriterEvents(h, block.words, block.lines, &sel, style)

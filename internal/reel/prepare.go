@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/Prokud1n/ai-agents/internal/providers/ffmpeg"
 	"github.com/Prokud1n/ai-agents/internal/transcription"
@@ -50,7 +51,8 @@ func NewPreparer(speech speechTranscriber, media mediaAnalyzer, log *slog.Logger
 
 // Prepare transcribes and measures the source into data.Dir (created if missing). An existing transcript.json is kept
 // unless data.Force: the ids of its words are what the cuts of all the rounds refer to. Then only the missing
-// levels.json and source.json are made (without Whisper); with all three there it fails with ErrTranscriptExists. The
+// levels.json and source.json are made (without Whisper) and its suspect words are marked (MarkSuspects); with all
+// three there only the marks are written, and with nothing to mark it fails with ErrTranscriptExists. The
 // cheap steps that can fail on a bad file go before Whisper, and transcript.json is saved right after it, so a later
 // failure does not lose a paid transcription.
 func (p *Preparer) Prepare(ctx context.Context, data *PrepareData) (*PrepareResult, error) {
@@ -69,7 +71,7 @@ func (p *Preparer) Prepare(ctx context.Context, data *PrepareData) (*PrepareResu
 
 	reuse := have[0] && !data.Force
 	if reuse && have[1] && have[2] {
-		return nil, fmt.Errorf("failed to prepare the source: %s: %w", files[0], ErrTranscriptExists)
+		return p.remark(ctx, files)
 	}
 
 	if err := os.MkdirAll(data.Dir, DirMode); err != nil {
@@ -86,7 +88,7 @@ func (p *Preparer) Prepare(ctx context.Context, data *PrepareData) (*PrepareResu
 		return nil, err
 	}
 
-	transcript, err := p.transcript(ctx, data, files[0], reuse)
+	transcript, err := p.transcript(ctx, data, files[0], levels, reuse)
 	if err != nil {
 		return nil, err
 	}
@@ -97,12 +99,54 @@ func (p *Preparer) Prepare(ctx context.Context, data *PrepareData) (*PrepareResu
 
 	out := &PrepareResult{
 		Words: len(transcript.Words), Duration: transcript.Duration, Contrast: levels.Contrast, Files: files, Reused: reuse,
+		Suspects: SuspectCount(transcript),
 	}
 
 	p.log.InfoContext(ctx, "reel: source prepared", "words", out.Words, "duration", out.Duration,
-		"contrast", out.Contrast, "reused_transcript", reuse, "dir", data.Dir)
+		"contrast", out.Contrast, "reused_transcript", reuse, "suspect_words", out.Suspects, "dir", data.Dir)
 
 	return out, nil
+}
+
+// remark is Prepare of a source directory with all its files: the suspect words of transcript.json are marked by
+// levels.json (MarkSuspects, W2.3: a transcript.json of before them gets them, the ids stay); nothing to mark —
+// ErrTranscriptExists.
+func (p *Preparer) remark(ctx context.Context, files []string) (*PrepareResult, error) {
+	levels, err := Load[Levels](files[1])
+	if err != nil {
+		return nil, err
+	}
+
+	transcript, err := Load[Transcript](files[0])
+	if err != nil {
+		return nil, err
+	}
+
+	marked, changed := markSuspects(transcript, levels)
+	if !changed {
+		return nil, fmt.Errorf("failed to prepare the source: %s: %w", files[0], ErrTranscriptExists)
+	}
+
+	if err := Save(files[0], marked); err != nil {
+		return nil, err
+	}
+
+	out := &PrepareResult{
+		Words: len(marked.Words), Duration: marked.Duration, Contrast: levels.Contrast, Files: files, Reused: true,
+		Marked: true, Suspects: SuspectCount(marked),
+	}
+
+	p.log.InfoContext(ctx, "reel: the suspect words of the transcript marked", "words", out.Words,
+		"suspect_words", out.Suspects, "file", files[0])
+
+	return out, nil
+}
+
+// markSuspects is MarkSuspects of the transcript; changed — the marks of a word differ from those it had.
+func markSuspects(t *Transcript, levels *Levels) (*Transcript, bool) {
+	marked := MarkSuspects(t, levels)
+
+	return marked, !slices.Equal(marked.Words, t.Words)
 }
 
 // levels measures the sound into levels.json, or reads it (reuse).
@@ -124,10 +168,31 @@ func (p *Preparer) levels(ctx context.Context, src, path string, reuse bool) (*L
 	return levels, nil
 }
 
-// transcript transcribes the source into transcript.json, or reads it (reuse: Whisper is not called).
-func (p *Preparer) transcript(ctx context.Context, data *PrepareData, path string, reuse bool) (*Transcript, error) {
+// transcript transcribes the source into transcript.json with its suspect words marked by the levels, or reads it
+// (reuse: Whisper is not called; the marks are written when they change, the ids stay).
+func (p *Preparer) transcript(
+	ctx context.Context,
+	data *PrepareData,
+	path string,
+	levels *Levels,
+	reuse bool,
+) (*Transcript, error) {
 	if reuse {
-		return Load[Transcript](path)
+		kept, err := Load[Transcript](path)
+		if err != nil {
+			return nil, err
+		}
+
+		marked, changed := markSuspects(kept, levels)
+		if !changed {
+			return kept, nil
+		}
+
+		if err := Save(path, marked); err != nil {
+			return nil, err
+		}
+
+		return marked, nil
 	}
 
 	result, err := p.speech.Transcribe(ctx, transcription.TranscribeData{Path: data.Source, Language: data.Language})
@@ -135,7 +200,7 @@ func (p *Preparer) transcript(ctx context.Context, data *PrepareData, path strin
 		return nil, fmt.Errorf("failed to transcribe the source: %w", err)
 	}
 
-	transcript := NewTranscript(result)
+	transcript := MarkSuspects(NewTranscript(result), levels)
 	if err := Save(path, transcript); err != nil {
 		return nil, err
 	}

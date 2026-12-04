@@ -15,10 +15,13 @@ const (
 	explicitHookGrowth = 1.25
 	// explicitHookSide: the hook's lines take up to 90 % of the width of the frame.
 	explicitHookSide = 54
-	// explicitHookWidth: libass draws a line of Fira Sans Extra Condensed ExtraBold this share of the width its advances
-	// give at the font size (measured on the render: a line of 19 capitals estimated 967 px, drawn 792); without it
-	// the hook filled only about 75 % of the width.
-	explicitHookWidth = 0.82
+	// explicitHookWidth: libass draws a line of Fira Sans Extra Condensed ExtraBold (from the left edge of its first
+	// letter to the right edge of its last one) this share of the width its advances give at the font size: the side
+	// bearings of the edge letters (W2.3, measured on the render of 04.12: a line of 16 capitals at the scale 88 %
+	// estimated 1017 × 0.88 = 895 px by the advances, drawn 886 px — 0.99; TestHookWidthWithFFmpeg keeps it within 3 %).
+	// The 0.82 of W2.2 was calibrated on a line already drawn at 82 % (967 × 0.82 = 792): it took the hook for
+	// narrower than it is, and libass wrapped a line that «fit» into one more.
+	explicitHookWidth = 0.99
 	// explicitTextBottom: the hook (or the topic) with the subtitles under it stays in the top this share of the frame
 	// (over the face: at hook.zoom 1.3 it is at about 30–60 % of the height); when they do not fit, the hook moves up to
 	// the top line and is made smaller, the subtitles are never pushed lower.
@@ -37,6 +40,36 @@ func ExplicitStyle() Style {
 	style.Hook.widthFactor = explicitHookWidth
 
 	return style
+}
+
+// ExplicitLineFit is how a line of the hook or of a topic title of reel render fits the frame (W2.3): Width at the full
+// size of the hook and Room between its side margins (90 % of the width), px; MinScale is the smallest scale render
+// draws them at, percent.
+type ExplicitLineFit struct {
+	Width    float64
+	Room     float64
+	MinScale int
+}
+
+// Fits: the line takes at most Room at MinScale. A wider one is drawn wider than the room: libass never wraps the
+// lines of the hook (\q2).
+func (f ExplicitLineFit) Fits() bool {
+	return f.Width*float64(f.MinScale)/percentBase <= f.Room
+}
+
+// Scale is the scale (percent) at which the line fills the room.
+func (f ExplicitLineFit) Scale() int {
+	return int(math.Floor(percentBase * f.Room / max(f.Width, 1)))
+}
+
+// FitExplicitLine measures a line of the hook or of a topic title in the style of reel render (ExplicitStyle).
+func FitExplicitLine(line string) ExplicitLineFit {
+	style := ExplicitStyle()
+
+	return ExplicitLineFit{
+		Width: style.hookTextWidth(strings.ToUpper(line)), Room: float64(FrameWidth - 2*style.hookMarginSide()),
+		MinScale: style.hookMinScale(),
+	}
 }
 
 // textBlock is the hook or the topic at its place: its words and lines, the selection (scale and center) and the
@@ -158,7 +191,7 @@ func (sel selection) shifted() selection {
 }
 
 // stillEvents is a hook or a topic still at the place of the block from start to end, fading in and out over fade
-// ms: its soft shadow, then its text.
+// ms: its soft shadow, then its text; libass never wraps its lines (\q2, W2.3).
 func stillEvents(block *textBlock, start, end float64, fade int, style *Style) string {
 	textOf := func(h *HookStyle) string {
 		var text strings.Builder
@@ -176,7 +209,7 @@ func stillEvents(block *textBlock, start, end float64, fade int, style *Style) s
 
 	fade = min(fade, int((end-start)*millisPerSecond)/2)
 	event := func(sel selection, extra, text string) string {
-		return fmt.Sprintf("Dialogue: %d,%s,%s,%s,,0,0,0,,{\\an5%s%s%s%s}%s\n", hookLayer, formatTime(start),
+		return fmt.Sprintf("Dialogue: %d,%s,%s,%s,,0,0,0,,{\\an5%s%s%s\\q2%s}%s\n", hookLayer, formatTime(start),
 			formatTime(end), hookStyleName, placeTags(sel.center, sel.center, 0), scaleTags(float64(sel.scale)),
 			fadTag(fade, fade), extra, text)
 	}

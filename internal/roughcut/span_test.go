@@ -595,3 +595,43 @@ func TestJointEnding(t *testing.T) {
 		})
 	}
 }
+
+// TestCutSpanTightPauses: a pause of 0.28 s of the room after a quiet ending of 0.12 s is not compressed (the ending is
+// the speech's), but the teaser of a reel (TightPauses) counts it from the loud speech — 0.4 s — and keeps the ending
+// with the shortest tail and lead.
+func TestCutSpanTightPauses(t *testing.T) {
+	t.Parallel()
+
+	const fricative = -46.0 // under the reel's threshold (-41), over the rough cut's (-57.2)
+
+	words := []transcription.Word{{Word: "раз", Start: 1.0, End: 1.4}, {Word: "два", Start: 1.8, End: 2.2}}
+	sound := cleanSound(3, [3]float64{1.0, 1.4, cleanSpeech}, [3]float64{1.4, 1.52, fricative},
+		[3]float64{1.8, 2.2, cleanSpeech})
+
+	tests := []struct {
+		name     string
+		tight    bool
+		min, max float64 // kept of the 0.4 s from the loud speech to the loud speech
+	}{
+		{name: "a pause inside the main part: as it is", min: 0.4, max: 0.4},
+		{name: "a pause inside the teaser: compressed from the loud speech", tight: true, min: 0.22, max: 0.3},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			keep := CutSpan(&SpanData{
+				Words: words, From: 0, To: 1, Levels: sound, Duration: 3, FrameRate: testFPS, MaxPause: 0.3,
+				Speech: SpeechOptions{BelowLoud: reelBelow}, TightPauses: tt.tight,
+			})
+			require.NotEmpty(t, keep)
+
+			kept := keptWithin(keep, 1.4, 1.8)
+			assert.GreaterOrEqual(t, kept, tt.min-1e-6)
+			assert.LessOrEqual(t, kept, tt.max+1e-6)
+			assert.InDelta(t, 0.12, keptWithin(keep, 1.4, 1.52), 1e-6, "the quiet ending stays")
+			assert.InDelta(t, 0.8, keptWithin(keep, 1.0, 1.4)+keptWithin(keep, 1.8, 2.2), 1e-6, "the speech stays")
+		})
+	}
+}
