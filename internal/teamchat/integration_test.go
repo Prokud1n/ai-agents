@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,7 +23,6 @@ import (
 	"github.com/Prokud1n/ai-agents/internal/ideas"
 	"github.com/Prokud1n/ai-agents/internal/knowledge"
 	"github.com/Prokud1n/ai-agents/internal/llmusage"
-	"github.com/Prokud1n/ai-agents/internal/media"
 	"github.com/Prokud1n/ai-agents/internal/pgtest"
 	"github.com/Prokud1n/ai-agents/internal/pilot"
 	"github.com/Prokud1n/ai-agents/internal/providers/embeddings"
@@ -257,21 +254,15 @@ func TestIntegrationIdeaBacklog(t *testing.T) {
 	}, integrationWait, integrationTick, "/idea_done closes the idea")
 }
 
-// TestIntegrationVideoIntake runs a video through the real gateway against the fake Bot API: a video in
-// «Исходники» is downloaded (getFile, a file in TELEGRAM_FILES_DIR), stored, becomes the editor's task and is
-// answered by the editor's bot; the same message delivered again is skipped by the gateway's mark in Redis (one copy,
-// one task, one answer); a voice message is answered without a download.
-func TestIntegrationVideoIntake(t *testing.T) {
+// TestIntegrationVideoNotDownloaded runs a video through the real gateway against the fake Bot API: a video in
+// «Исходники» is not downloaded (no getFile) and is answered once by the editor's bot that the editing in the chat is
+// paused, although the same message is delivered twice (the gateway's mark in Redis); a voice message is answered
+// without a download too.
+func TestIntegrationVideoNotDownloaded(t *testing.T) {
 	t.Parallel()
 
 	env := startIntegrationEnv(t)
 	api := env.api
-
-	path := filepath.Join(env.filesDir, testVideoName)
-	require.NoError(t, os.WriteFile(path, []byte(testVideoContent), 0o600))
-	api.addFile(telegram.File{
-		FileID: videoFileID, FileUniqueID: testFileUniqueID, FileSize: int64(len(testVideoContent)), FilePath: path,
-	})
 
 	video := topicMessage(env.groupID, videoMessageID, "")
 	video.MessageThreadID = testSourcesTopicID
@@ -284,8 +275,8 @@ func TestIntegrationVideoIntake(t *testing.T) {
 	api.queue(env.marketer, telegram.Update{UpdateID: 1, Message: video}, telegram.Update{UpdateID: 2, Message: video})
 
 	require.Eventually(t, func() bool {
-		return hasText(api, videoAcceptedHereText)
-	}, integrationWait, integrationTick, "the video is stored and answered")
+		return hasText(api, editingPausedText)
+	}, integrationWait, integrationTick, "the video is answered")
 
 	voice := topicMessage(env.groupID, voiceMessageID, "")
 	voice.Voice = &telegram.Voice{FileID: "voice-file-id", FileUniqueID: "voice-uniq", MIMEType: "audio/ogg", Duration: 5}
@@ -296,35 +287,28 @@ func TestIntegrationVideoIntake(t *testing.T) {
 	}, integrationWait, integrationTick, "the voice message is answered")
 
 	assert.Never(t, func() bool {
-		return countText(api, videoAcceptedHereText) > 1 || len(env.store.Files()) > 1
-	}, neverWait, integrationTick, "a redelivered video is stored and answered once")
+		return countText(api, editingPausedText) > 1
+	}, neverWait, integrationTick, "a redelivered video is answered once")
 
-	assert.Len(t, api.callsOf("getFile"), 1, "only the video is downloaded")
-
-	// Create finds the task of the same source message: one task for the redelivered video.
-	task, created, err := env.service.Create(t.Context(), &tasks.CreateTaskData{
-		Agent: string(gateway.EditorRole), Input: "lookup", Source: tasks.Source{ChatID: env.groupID, MessageID: videoMessageID},
-	})
-	require.NoError(t, err)
-	assert.False(t, created, "the video already has its task")
-	assert.Equal(t, string(gateway.EditorRole), task.Agent)
-	assert.Equal(t, ReelsEditTaskKind, task.Kind)
-	assert.Equal(t, []string{"incoming/" + strconv.FormatInt(env.groupID, 10) + "/" +
-		strconv.FormatInt(videoMessageID, 10) + "/" + testFileUniqueID + ".mp4"}, task.Media)
-	assert.Equal(t, [][]byte{[]byte(testVideoContent)}, env.store.Saved())
-	assert.Equal(t, []media.File{{
-		ChatID: env.groupID, MessageID: videoMessageID, FileUniqueID: testFileUniqueID, MIMEType: "video/mp4",
-	}}, env.store.Files())
+	assert.Empty(t, api.callsOf("getFile"), "no file is downloaded")
 
 	for _, c := range api.callsOf("sendMessage") {
 		var params telegram.SendMessageParams
 		require.NoError(t, json.Unmarshal(c.body, &params))
 
-		if params.Text == videoAcceptedHereText {
+		if params.Text == editingPausedText {
 			assert.Equal(t, env.editor, c.token, "the editor's bot answers the video")
 			assert.Equal(t, testSourcesTopicID, params.MessageThreadID)
 		}
 	}
+
+	// No task was made for the video: Create with the same source makes the first one (last, so the scripted run of
+	// this lookup task cannot add answers to the checks above).
+	_, created, err := env.service.Create(t.Context(), &tasks.CreateTaskData{
+		Agent: string(gateway.EditorRole), Input: "lookup", Source: tasks.Source{ChatID: env.groupID, MessageID: videoMessageID},
+	})
+	require.NoError(t, err)
+	assert.True(t, created, "the video has no task")
 }
 
 // TestIntegrationStopOrder: on stop the gateway (no new events) and the workers stop before the handler and
@@ -357,8 +341,6 @@ type integrationEnv struct {
 	service     *tasks.Service
 	pilot       *pilot.Service
 	executor    *scriptedExecutor
-	store       *fakeStore
-	filesDir    string // TELEGRAM_FILES_DIR of the gateway
 	editor      string // the editor bot's token
 	groupID     int64
 	callbackID  string
@@ -413,7 +395,6 @@ func startIntegrationEnv(t *testing.T, configure ...func(cfg *config.Telegram)) 
 		marketer:   botToken(gateway.MarketerRole, base),
 		editor:     botToken(gateway.EditorRole, base),
 		executor:   &scriptedExecutor{answers: []string{firstVersion, secondVersion}},
-		store:      &fakeStore{},
 		stops:      &stopRecorder{},
 	}
 	env.marketerBot = botUsers(base)[env.marketer]
@@ -421,7 +402,6 @@ func startIntegrationEnv(t *testing.T, configure ...func(cfg *config.Telegram)) 
 	cleanGatewayKeys(t, rdb, base, env.groupID, env.callbackID)
 
 	gatewayCfg := gatewayConfig(t, env.api, base)
-	env.filesDir = gatewayCfg.FilesDir
 
 	for _, c := range configure {
 		c(gatewayCfg)
@@ -455,8 +435,6 @@ func startIntegrationEnv(t *testing.T, configure ...func(cfg *config.Telegram)) 
 
 			return executor, nil
 		}),
-		// Videos go to a fake store: S3 of the compose stack is not reachable from the tests.
-		fx.Decorate(func() mediaStore { return env.store }),
 		fx.Populate(&env.service, &env.pilot),
 		fx.WithLogger(func() fxevent.Logger { return env.stops }),
 	)

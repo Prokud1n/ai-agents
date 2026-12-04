@@ -102,6 +102,10 @@ type HookStyle struct {
 	// HideRepeat: a phrase subtitle that repeats the hook (the trainer says the hook right after it) is not shown
 	// (hideHookRepeat).
 	HideRepeat bool `yaml:"hide_repeat"`
+
+	// widthFactor corrects the width of a line estimated by the advances of the font (hookTextWidth) to what libass
+	// draws; 0 — none (the product's style). Not in the style file: the explicit path's (ExplicitStyle).
+	widthFactor float64
 }
 
 // hookMaxLines is how many lines the hook (and a block of the screen notes) takes at most.

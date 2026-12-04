@@ -139,3 +139,12 @@ func TestSubtitleHeard(t *testing.T) {
 	assert.Less(t, got[0][1].at, got[2][0].at, "the teaser first")
 	assert.Less(t, got[1][0].at, got[1][1].at, "w7 before w0 in the reel")
 }
+
+func TestSubtitleRevealByWords(t *testing.T) {
+	t.Parallel()
+
+	// W2.2: the default (empty) is the phrase; the words only when cut.json says so.
+	assert.False(t, DefaultSubtitleReveal.ByWords())
+	assert.False(t, PhraseSubtitleReveal.ByWords())
+	assert.True(t, WordsSubtitleReveal.ByWords())
+}

@@ -2,14 +2,11 @@ package teamchat
 
 import (
 	"context"
-	"io"
-	"os"
 	"sync"
 	"time"
 
 	"github.com/Prokud1n/ai-agents/internal/gateway"
 	"github.com/Prokud1n/ai-agents/internal/ideas"
-	"github.com/Prokud1n/ai-agents/internal/media"
 	"github.com/Prokud1n/ai-agents/internal/pilot"
 	"github.com/Prokud1n/ai-agents/internal/tasks"
 )
@@ -397,87 +394,6 @@ func callbackEvent(role gateway.Role, data string) *gateway.Event {
 // source is the task source of the test message.
 func source() tasks.Source {
 	return tasks.Source{ChatID: testChatID, TopicID: testTopicID, MessageID: testMessageID}
-}
-
-// testKeyPrefix is the key prefix of fakeStore: the keys are real media keys.
-const testKeyPrefix = "incoming"
-
-// fakeStore records the saved files and their content; err fails every save. Download writes the content of
-// reels[key] to a new file in dir (downloadErr fails it).
-type fakeStore struct {
-	mu sync.Mutex
-
-	saved       [][]byte
-	files       []media.File
-	err         error
-	reels       map[string][]byte
-	downloads   []string
-	downloadErr error
-}
-
-func (f *fakeStore) Download(_ context.Context, key, dir string, _ int64) (*media.LocalFile, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	f.downloads = append(f.downloads, key)
-	if f.downloadErr != nil {
-		return nil, f.downloadErr
-	}
-
-	data, ok := f.reels[key]
-	if !ok {
-		return nil, media.ErrFileNotFound
-	}
-
-	file, err := os.CreateTemp(dir, "media-*.mp4")
-	if err != nil {
-		return nil, err
-	}
-
-	if _, err := file.Write(data); err != nil {
-		_ = file.Close()
-
-		return nil, err
-	}
-
-	if err := file.Close(); err != nil {
-		return nil, err
-	}
-
-	return &media.LocalFile{Path: file.Name(), Size: int64(len(data))}, nil
-}
-
-func (f *fakeStore) Save(_ context.Context, file *media.File, r io.ReadSeeker) (string, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	f.files = append(f.files, *file)
-	if f.err != nil {
-		return "", f.err
-	}
-
-	data, err := io.ReadAll(r)
-	if err != nil {
-		return "", err
-	}
-
-	f.saved = append(f.saved, data)
-
-	return media.Key(testKeyPrefix, file)
-}
-
-func (f *fakeStore) Files() []media.File {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	return append([]media.File(nil), f.files...)
-}
-
-func (f *fakeStore) Saved() [][]byte {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	return append([][]byte(nil), f.saved...)
 }
 
 // fakePilot is the pilot store of the handler: it records the saved feedback and greetings.

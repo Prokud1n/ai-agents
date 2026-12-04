@@ -18,6 +18,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   words; whole phrases by default. New findings of the critic: C7 — the trainer's hook is not in the reel, C8 —
   speech without subtitles, H8 — text hard to read in the frames; H2 now asks whether the hook catches (a hook off the
   topic is fine), M4 — no topic after the hook.
+- `reel` hook and readability (W2.2): `opening.hook.lines` may be empty — the hook is the speech with its subtitles
+  (`animation: none`, no speed lines), the zoom and the time of the hook stay; a new title `kind: topic` (at most one,
+  the first of the titles, up to 3 lines) is drawn as large as the hook with its shadow, still, the subtitles under it.
+  The subtitles under the hook are shown at their time under its lines (`under_hook: below`), the hook moved up and made
+  smaller when it and two lines of subtitles do not fit the top 38 % of the frame (a hook or a topic alone stays there
+  too, over the face); a topic may start on a word under the hook — shown from the end of the hook, at least 1.5 s. The hook of `reel render` is 25 %
+  larger (its lines up to 90 % of the width, the width of Fira measured as libass draws it) with a dark soft shadow; the
+  speed lines stay off the face. The colour of the frame is fitted to the luma of the source (`source.json`) as the
+  product's grade does: a light wall over a darker bottom comes out with the top about 16 levels darker than the bottom
+  (the trainer's 78 / 124 / 94), the pieces shown closer get a shadow of their own by the zoom window (as the product's
+  T3.30), the line «Цвет кадра» with the share of the zoom goes to the render log.
 - Animations of `reel render` (W1.5): the `typewriter` hook is typed letter by letter with the cursor «|» (all of it in
   min(1.2 s, 60 % of the hook), the letters never move, then the cursor blinks until the hook goes); `speed_lines: true`
   draws white comic speed lines from the edges of the frame over the first second of the hook, clear of the hook and
@@ -656,6 +667,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `reel` (W2.2): `subtitle_reveal` left empty is `phrase` (it was `words`); the words not said yet are 45 % more
+  transparent than the style (seen at about 55 %, were 65 % — almost unseen on a light wall); a subtitle starting under
+  the hook is no longer shifted to its end or hidden (`under_hook` `shifted`/`hidden` are gone). At a joint of a reel the
+  quiet ending of a word after a short closure (up to 60 ms, over the ending level, up to 0.3 s) stays in the piece
+  (the final «х» of a word was cut off), and so does a quiet start before a short hole, also at a pause compressed
+  inside a piece, never into the removed word; `reel measure` does not count it as a pause.
 - The jump-cut zoom is stronger and hides the joints as the trainer does it (T3.25): `MEDIA_WORKER_ZOOM` defaults to
   30 % (1.3×, at most 40), the framing changes at every second joint and always at the joint where a section starts
   (its question); the decisions log tells how many joints change the framing and the colour of the draft.
@@ -822,6 +839,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   migrate up/down/up ends with `dirty: false`.
 
 ### Removed
+
+- The product editor (W3.1): the reels are edited by the Claude Code agents (`/reel`) until their workflow comes to
+  the product. Removed the media worker (`cmd/media-worker`, `internal/mediaworker`, the compose service
+  `media-worker` and its volume), the app side of the editor (`agents/editor`, `internal/editor`, `internal/editplan`,
+  `internal/media`), `make edit` (`cmd/edit-local`, `internal/editlocal`, `scripts/edit.sh`), the CLIs `roughcut` and
+  `subtitles` (`make roughcut`, `make subtitles`, their binaries in the `media` image), the board and jobs of
+  `internal/editjob` (only `CheckTopbar`/`CheckHandle` stay for `reel` and `subtitles`) and the variables `EDITOR_*`,
+  `MEDIA_*`, `MEDIA_WORKER_*`, `REELS_HANDLE*`, `REELS_END_CARD`. `ROUGHCUT_*` are gone from `.env.dist` and
+  `docs/SETUP.md`; `config.RoughCut` still reads them (it goes in W3.2). The team chat downloads no file now: a video
+  (to any bot, with a caption or without), a text or a reply to the editor, a reply to the editor's message addressed
+  to another bot and «Правки» under an old video draft get «Монтаж видео в чате сейчас на доработке — пока пришлите
+  исходник Виктору напрямую.»; a task of the editor queued before the update fails at once with the same text
+  (`teamchat.EditorRoute`). `/help` and the greetings of «Исходники» and «Продакшн» say so. The editor's bot, the
+  tables of the tasks and the `media` image stay. **After the deploy run `/onboard`** in the group: it updates the
+  pinned greetings of «Исходники» and «Продакшн».
 
 - `knowledge.RunSearchTool`, `knowledge.SearchTool` and the `knowledge.SearchTool*` constants: the agent tool is
   `kbtool.SearchTool`; `knowledge.FormatSearchResults` stays for `kb search`.

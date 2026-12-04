@@ -203,6 +203,15 @@ func TestFindPausesWithoutEndings(t *testing.T) {
 		return l
 	}
 
+	closureEnding := func() *ffmpeg.Levels {
+		l := levelRuns(0, 50, 70, 30)
+		for i := 54; i < 74; i++ {
+			l.DB[i] = fricative
+		}
+
+		return l
+	}
+
 	tests := []struct {
 		name     string
 		input    *ffmpeg.Levels
@@ -219,6 +228,11 @@ func TestFindPausesWithoutEndings(t *testing.T) {
 		{
 			name: "a short silence after the ending is not a pause", input: withEnding(35, 20),
 			expected: []MeasurePause{},
+		},
+		{
+			// W2.2: 40 ms of a closure, then the fricative for 200 ms — held as the ending (roughcut.JointEnding).
+			name: "the ending after a closure is not in the pause", input: closureEnding(),
+			expected: []MeasurePause{{ReelStart: 0.74, ReelEnd: 1.2, Length: 0.46}},
 		},
 	}
 

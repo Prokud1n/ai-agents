@@ -37,12 +37,14 @@ type draftSender interface {
 }
 
 // Notifier is tasks.Notifier over the gateway: drafts, decisions and failures go to the topic of the task from
-// the bot of its agent. Texts are plain: Sender sends them without a parse mode. A video draft (the editor's reel) is
-// sent as a video to «Продакшн» when the topic is configured (see videoDrafts).
+// the bot of its agent. Texts are plain: Sender sends them without a parse mode. Video drafts (the product editor's
+// reels) are not made any more (W3.1): a draft is sent as text.
 type Notifier struct {
 	sender draftSender
-	videos *videoDrafts
 	log    *slog.Logger
+	// productionTopicID is «Продакшн» (TELEGRAM_TOPIC_PRODUCTION_ID), where the old video drafts were sent: the decision
+	// on such a draft answers it there. 0: the topic of the task.
+	productionTopicID int64
 }
 
 func NewNotifier(sender draftSender, log *slog.Logger) *Notifier {
@@ -55,10 +57,6 @@ func NewNotifier(sender draftSender, log *slog.Logger) *Notifier {
 // PartIDs with the error (a reply to them gets «reply to the latest draft»), and the next delivery attempt
 // sends every part again.
 func (n *Notifier) SendDraft(ctx context.Context, draft *tasks.Draft) (tasks.SentDraft, error) {
-	if draft.MediaKey != "" {
-		return n.sendVideoDraft(ctx, draft)
-	}
-
 	ids, err := n.sender.SendTextParts(ctx, roleOf(draft.Agent), &gateway.OutgoingMessage{
 		TopicID: draft.TopicID,
 		ReplyTo: draft.ReplyToMessageID,
@@ -101,8 +99,8 @@ func (n *Notifier) CloseDraft(ctx context.Context, data *tasks.CloseDraftData) e
 	}
 
 	topicID := data.TopicID
-	if data.Video {
-		topicID = n.videos.topic(data.TopicID)
+	if data.Video && n.productionTopicID != 0 {
+		topicID = n.productionTopicID
 	}
 
 	if _, err := n.sender.SendText(ctx, role, &gateway.OutgoingMessage{
