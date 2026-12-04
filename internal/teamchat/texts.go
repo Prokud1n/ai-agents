@@ -2,7 +2,6 @@ package teamchat
 
 import (
 	"fmt"
-	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -21,10 +20,6 @@ const (
 
 	nanoPerCent    = 10_000_000
 	centsPerDollar = 100
-	bytesInMB      = 1 << 20
-	bytesInGB      = 1 << 30
-	sizeDecimals   = 10 // one decimal in sizes
-	float64Bits    = 64
 	decimalBase    = 10
 	int64Bits      = 64
 
@@ -37,8 +32,6 @@ const (
 	approvedAnswer = "Одобрено"
 	rejectedAnswer = "Отклонено"
 	reviseHint     = "Ответьте на черновик текстом правки"
-	// videoReviseHint: «Правки» under a video draft (a button answer: at most 200 characters).
-	videoReviseHint = "Ответьте на видео текстом правки, например: «убери первые 3 секунды» или «оставь второй дубль»."
 	// draftSavingAnswer: the button was pressed right after the draft came, before its messages were stored.
 	draftSavingAnswer = "Черновик ещё сохраняется, нажмите ещё раз"
 
@@ -55,19 +48,10 @@ const (
 	// voiceText: voice messages and video notes are not processed on purpose; the trainer dictates text.
 	voiceText = "Голосовые и кружки не обрабатываю — продиктуйте текст (диктовка на клавиатуре телефона) и " +
 		"отправьте его сообщением. Что куда присылать — /help."
-	videoToEditorText = "Видео монтирует Монтажёр: пришлите его в топик «Исходники»."
-	// videoMentionText: a video in «Исходники» addressed to another bot (a mention or a reply).
-	videoMentionText = "Уберите упоминание другого бота — видео монтирует Монтажёр."
-	// videoAcceptedText and videoAcceptedHereText: the video became the editor's task; the draft goes to «Продакшн»
-	// when the topic is configured, otherwise to the topic of the video.
-	videoAcceptedText     = "Исходник получил, начинаю монтаж. Пришлю черновик в «Продакшн», обычно это занимает до 30 минут."
-	videoAcceptedHereText = "Исходник получил, начинаю монтаж. Пришлю черновик сюда, обычно это занимает до 30 минут."
-	videoCaptionNote      = " Подпись учту как пожелание к монтажу."
-	downloadFailedText    = "Не смог скачать файл — отправьте его ещё раз."
-	fileSaveFailedText    = "Не смог сохранить файл — отправьте его ещё раз чуть позже."
-	// editorHintText answers a text message to the editor: it works with videos.
-	editorHintText = "Я Монтажёр: монтирую видео. Пришлите исходник в топик «Исходники» — смонтирую черновик рилс " +
-		"с субтитрами. Правку к готовому видео напишите ответом (реплаем) на него. Подробнее — /help."
+	// editingPausedText answers a video (to any bot), a text or a reply to the editor and «Правки» under an old video
+	// draft: the editing in the chat is paused until the agents' workflow comes to the product (a button answer too:
+	// at most 200 characters).
+	editingPausedText = "Монтаж видео в чате сейчас на доработке — пока пришлите исходник Виктору напрямую."
 
 	busyRevisionText = "Уже готовлю новую версию — дождитесь её и ответьте на неё."
 )
@@ -100,6 +84,7 @@ var forwardedClose = helpers.ClosingTag(forwardedTag)
 // stubTexts answer for the roles that are not connected yet: a fixed text, without an agent run, a draft or
 // buttons (so nothing of it reaches the knowledge base as a correction).
 var stubTexts = map[gateway.Role]string{
+	gateway.EditorRole: editingPausedText,
 	gateway.DesignerRole: "Я Дизайнер, обложки скоро подключим. Сценарии и подписи пишет Копирайтер — упомяните его " +
 		"бота, идеи — к Маркетологу. Подробнее — /help.",
 }
@@ -178,30 +163,6 @@ func withCaptionNote(text, caption string) string {
 	}
 
 	return text
-}
-
-// fileTooLargeText answers a file above TELEGRAM_MAX_FILE_SIZE: «Файл больше лимита 2 ГБ: …».
-func fileTooLargeText(limit int64) string {
-	const rest = ": такие я скачать не могу. Сожмите видео или разрежьте его на части."
-
-	if limit <= 0 {
-		return "Файл слишком большой" + rest
-	}
-
-	return "Файл больше лимита " + formatSize(limit) + rest
-}
-
-// formatSize renders a size in ГБ from a gigabyte, otherwise in МБ, with at most one decimal and a Russian comma:
-// «2 ГБ», «1,5 ГБ», «500 МБ».
-func formatSize(size int64) string {
-	value, unit := float64(size)/bytesInMB, "МБ"
-	if size >= bytesInGB {
-		value, unit = float64(size)/bytesInGB, "ГБ"
-	}
-
-	text := strconv.FormatFloat(math.Round(value*sizeDecimals)/sizeDecimals, 'f', -1, float64Bits)
-
-	return strings.Replace(text, ".", ",", 1) + " " + unit
 }
 
 // formatStatus is the answer to /status.
@@ -334,20 +295,15 @@ const (
 		"Маркетологу — обычным сообщением в «Планёрке».\n" +
 		"• Копирайтер (бета) — сценарии рилс и подписи к постам: упомяните его бота в «Планёрке». Голос бренда ещё " +
 		"настраиваем, поэтому тексты могут звучать не совсем по-вашему — поправьте их ответом на черновик.\n" +
-		"• Монтажёр — монтирует рилс из ваших видео: разговорные ролики и тренировки. Видео — в «Исходники».\n" +
+		"• Монтажёр — монтаж видео в чате сейчас на доработке: пока присылайте исходники Виктору напрямую.\n" +
 		"• Дизайнер — обложки, скоро подключим.\n\n" +
 		"Топики:\n" +
 		"• «Планёрка» — идеи и задачи текстом. Текстовые черновики (карточки идей, сценарии, ответы Маркетолога) " +
 		"приходят сюда же — ответом на ваше сообщение.\n" +
-		"• «Исходники» — видео для монтажа; подпись к видео — пожелание Монтажёру.\n" +
-		"• «Продакшн» — сюда Монтажёр присылает готовые видео-черновики.\n" +
+		"• «Исходники» и «Продакшн» — для монтажа видео; пока он на доработке, видео сюда не присылайте.\n" +
 		"• «Техничка» — служебный, туда команда пишет о сбоях.\n\n" +
 		"У каждого черновика кнопки «Одобрить» (у карточки идеи — «В бэклог»), «Правки», «Отклонить». Правки пишите ответом (реплаем) на черновик " +
-		"своими словами. Например, Монтажёру:\n" +
-		"• «убери первые 3 секунды»\n" +
-		"• «оставь второй дубль»\n" +
-		"• «исправь в субтитрах „присед“ на „приседание“»\n" +
-		"• «подпиши выпады с 0:15 до 0:45»\n\n" +
+		"своими словами, например: «сделай короче» или «добавь вопрос к подписчикам в конце».\n\n" +
 		"Команды:\n" +
 		"/idea <текст> — идея в бэклог\n" +
 		"/ideas — бэклог идей\n" +
@@ -368,18 +324,14 @@ const (
 		"«Отклонить». Правку " +
 		"пишите ответом на черновик.\n" +
 		"Все команды и примеры — /help. Отзыв о работе команды — /feedback."
-	sourcesGreeting = "Это «Исходники» — сюда присылайте видео для монтажа.\n" +
-		"• Монтажёр смонтирует черновик рилс с субтитрами и пришлёт его в «Продакшн».\n" +
-		"• Подходят разговорные ролики и тренировки. В подписи к видео можно написать пожелание, например: " +
-		"«это тренировка, подпиши упражнения».\n" +
+	sourcesGreeting = "Это «Исходники» — топик для видео на монтаж.\n" +
+		"• Монтаж видео в чате сейчас на доработке — пока присылайте исходники Виктору напрямую.\n" +
 		"• Голосовые и кружки не обрабатываются — пишите текстом.\n" +
 		"Подробнее — /help."
-	productionGreeting = "Это «Продакшн» — сюда Монтажёр присылает видео-черновики.\n" +
-		"• «Одобрить» — готово, «Отклонить» — не нужно.\n" +
-		"• «Правки» или ответ (реплай) на видео своими словами — Монтажёр сделает новую версию. Например: «убери " +
-		"первые 3 секунды», «оставь второй дубль».\n" +
-		"• Отзыв про черновик — /feedback ответом на него.\n" +
-		"Текстовые черновики приходят в «Планёрку». Подробнее — /help."
+	productionGreeting = "Это «Продакшн» — сюда Монтажёр будет присылать видео-черновики.\n" +
+		"• Монтаж видео в чате сейчас на доработке — новых видео-черновиков здесь пока не будет.\n" +
+		"• Текстовые черновики приходят в «Планёрку». Отзыв о работе команды — /feedback.\n" +
+		"Подробнее — /help."
 
 	onboardNotAllowedText = "Эта команда — для администраторов команды."
 	onboardForwardedText  = "Пересланные команды не выполняю. Отправьте /onboard сами."
@@ -396,12 +348,10 @@ var helpTopicTexts = map[gateway.Topic]string{
 	gateway.PlanningTopic: "Вы в «Планёрке». Здесь идеи и задачи текстом: /idea и текст — идея в бэклог (только так); " +
 		"сценарий или подпись — упомяните бота Копирайтера и опишите задачу; другие задачи Маркетологу — обычным " +
 		"сообщением. Черновик придёт сюда же — ответом на ваше сообщение.",
-	gateway.SourcesTopic: "Вы в «Исходниках». Пришлите сюда видео — Монтажёр смонтирует черновик рилс с субтитрами и " +
-		"пришлёт его в «Продакшн». В подписи к видео можно написать пожелание, например «это тренировка». Правки — " +
-		"ответом (реплаем) на готовое видео.",
-	gateway.ProductionTopic: "Вы в «Продакшне». Сюда Монтажёр присылает видео-черновики: «Одобрить» — готово, " +
-		"«Отклонить» — не нужно, «Правки» — ответьте на видео текстом правки. Отзыв о черновике — /feedback ответом " +
-		"на него. Текстовые черновики приходят в «Планёрку».",
+	gateway.SourcesTopic: "Вы в «Исходниках». Монтаж видео в чате сейчас на доработке — пока присылайте исходники " +
+		"Виктору напрямую.",
+	gateway.ProductionTopic: "Вы в «Продакшне». Монтаж видео в чате сейчас на доработке — новых видео-черновиков " +
+		"здесь пока не будет. Текстовые черновики приходят в «Планёрку».",
 	gateway.TechTopic: "Это «Техничка» — служебный топик: здесь команда сообщает о сбоях и присылает сводки. Вам здесь " +
 		"ничего делать не нужно.",
 }

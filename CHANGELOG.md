@@ -814,6 +814,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- The product editor (W3.1): the reels are edited by the Claude Code agents (`/reel`) until their workflow comes to
+  the product. Removed the media worker (`cmd/media-worker`, `internal/mediaworker`, the compose service
+  `media-worker` and its volume), the app side of the editor (`agents/editor`, `internal/editor`, `internal/editplan`,
+  `internal/media`, the task route `editor`), `make edit` (`cmd/edit-local`, `internal/editlocal`, `scripts/edit.sh`),
+  the CLIs `roughcut` and `subtitles` (`make roughcut`, `make subtitles`, their binaries in the `media` image), the
+  board and jobs of `internal/editjob` (only `CheckTopbar`/`CheckHandle` stay for `reel` and `subtitles`) and the
+  variables `EDITOR_*`, `MEDIA_*`, `MEDIA_WORKER_*`, `REELS_HANDLE*`, `REELS_END_CARD`, `ROUGHCUT_*`. The team chat
+  downloads no file now: a video (to any bot), a text or a reply to the editor and «Правки» under an old video draft
+  get «Монтаж видео в чате сейчас на доработке — пока пришлите исходник Виктору напрямую.»; `/help` and the greetings of
+  «Исходники» and «Продакшн» say so. The editor's bot, the tables of the tasks and the `media` image stay.
 - `knowledge.RunSearchTool`, `knowledge.SearchTool` and the `knowledge.SearchTool*` constants: the agent tool is
   `kbtool.SearchTool`; `knowledge.FormatSearchResults` stays for `kb search`.
 

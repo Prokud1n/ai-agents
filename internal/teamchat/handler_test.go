@@ -144,33 +144,15 @@ func TestHandlerMessages(t *testing.T) {
 			},
 		},
 		{
-			name:     "text to the editor: send a video to «Исходники», no task",
+			name:     "text to the editor: the editing is paused, no task",
 			event:    withTarget(messageEvent("смонтируй рилс"), gateway.EditorRole),
-			expected: handlerCalls{texts: []sentText{reply(gateway.EditorRole, editorHintText)}},
+			expected: handlerCalls{texts: []sentText{reply(gateway.EditorRole, editingPausedText)}},
 		},
 		{
-			name:    "reply to the editor's video draft: a revision, the editor makes a new version",
-			service: &fakeService{},
+			name: "reply to the editor's old video draft: the editing is paused, no revision",
 			event: repliedRole(withTarget(replyTo(messageEvent("убери первые 3 секунды"), testDraftID), gateway.EditorRole),
 				gateway.EditorRole),
-			expected: handlerCalls{
-				revisions: []tasks.RequestRevisionByReplyData{{
-					ChatID: testChatID, ReplyToMessageID: testDraftID, MessageID: testMessageID, TopicID: testTopicID,
-					Agent: string(gateway.EditorRole), UserID: testUserID, Text: "убери первые 3 секунды",
-				}},
-			},
-		},
-		{
-			name:    "reply to another message of the editor: the hint, no task",
-			service: &fakeService{reviseErr: tasks.ErrNotFound},
-			event:   withTarget(replyTo(messageEvent("а когда?"), 55), gateway.EditorRole),
-			expected: handlerCalls{
-				revisions: []tasks.RequestRevisionByReplyData{{
-					ChatID: testChatID, ReplyToMessageID: 55, MessageID: testMessageID, TopicID: testTopicID,
-					UserID: testUserID, Text: "а когда?",
-				}},
-				texts: []sentText{reply(gateway.EditorRole, editorHintText)},
-			},
+			expected: handlerCalls{texts: []sentText{reply(gateway.EditorRole, editingPausedText)}},
 		},
 		{
 			name:     "designer is not connected: a fixed answer, no task",
@@ -274,9 +256,9 @@ func TestHandlerMessages(t *testing.T) {
 			expected: handlerCalls{texts: []sentText{reply(gateway.EditorRole, voiceText)}},
 		},
 		{
-			name:     "video with a caption for the marketer: send it to «Исходники», the caption is not taken",
+			name:     "video with a caption for the marketer: the editing is paused, the caption is not taken",
 			event:    withMedia(messageEvent("смонтируй"), gateway.VideoMediaType),
-			expected: handlerCalls{texts: []sentText{reply(gateway.MarketerRole, videoToEditorText+captionNote)}},
+			expected: handlerCalls{texts: []sentText{reply(gateway.MarketerRole, editingPausedText+captionNote)}},
 		},
 		{
 			name:     "photo is not processed yet",
@@ -376,7 +358,7 @@ func TestHandlerStatusPeriod(t *testing.T) {
 	t.Parallel()
 
 	service := &fakeService{}
-	h := NewHandler(service, nil, &fakeSender{}, &fakeStore{}, slog.New(slog.DiscardHandler))
+	h := NewHandler(service, nil, &fakeSender{}, slog.New(slog.DiscardHandler))
 	h.now = func() time.Time { return testNow }
 
 	require.NoError(t, h.HandleEvent(t.Context(), commandEvent(gateway.StatusCommand, "")))
@@ -421,10 +403,10 @@ func TestHandlerCallbacks(t *testing.T) {
 			expected: handlerCalls{answers: answer(gateway.CopywriterRole, reviseHint)},
 		},
 		{
-			name:     "revise under a video draft: what the editor can change",
+			name:     "revise under an old video draft: the editing is paused",
 			service:  &fakeService{draftMediaKey: "edits/-1001000/100/u-v2-reel.mp4"},
 			event:    callbackEvent(gateway.EditorRole, revise),
-			expected: handlerCalls{answers: answer(gateway.EditorRole, videoReviseHint)},
+			expected: handlerCalls{answers: answer(gateway.EditorRole, editingPausedText)},
 		},
 		{
 			name:    "repeated press",
@@ -532,7 +514,7 @@ func handle(t *testing.T, service *fakeService, sender *fakeSender, event *gatew
 		sender = &fakeSender{}
 	}
 
-	h := NewHandler(service, nil, sender, &fakeStore{}, slog.New(slog.DiscardHandler))
+	h := NewHandler(service, nil, sender, slog.New(slog.DiscardHandler))
 	err := h.HandleEvent(t.Context(), event)
 	require.NoError(t, h.WaitBackground(t.Context()))
 
