@@ -342,6 +342,8 @@ type cutGrid struct {
 	// pieces: the edges of the kept speech are joints of a reel (CutSpan), not the edges of a rough cut (pieceLead,
 	// pieceTail).
 	pieces bool
+	// reelEnd: the piece ends the reel, its end is the end of a rough cut (tail), not a joint (pieceTail).
+	reelEnd bool
 }
 
 func (g *cutGrid) floor(t float64) float64 {

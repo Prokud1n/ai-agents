@@ -824,7 +824,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   under it on the first live run), so breaths and the room between the phrases are silence for both, while the quiet
   ending of a word (a fricative, a decay) is kept up to 0.15 s and not counted in a pause; `levels.json` gives this
   threshold and the old one as `ending`. A piece ends 0.06–0.1 s after the sound of its last word, not at the end of a
-  word the recognition stretched into the silence (up to 0.7 s of silence at a joint before), and starts before the
+  word the recognition stretched into the silence (up to 0.7 s of silence at a joint before; the last part of the
+  reel keeps the decay of its last phrase as before), and starts before the
   sound of its first word, never in the middle of the breath before it; every silence inside a piece longer than
   0.3 s is pressed to 0.15 s, also one inside a word the recognition stretched over a pause (pauses of 0.7–0.9 s were
   left). On the first live run the pauses over 0.5 s went from 9 to none and the reel from 58.6 to about 52 s. A

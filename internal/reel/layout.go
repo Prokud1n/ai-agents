@@ -110,7 +110,7 @@ func buildLayout(d *layoutData) (*reelLayout, error) {
 
 		keep := roughcut.CutSpan(&roughcut.SpanData{
 			Words: words, From: all[i].from, To: all[j].to, Levels: d.levels, Duration: d.duration, FrameRate: d.rate,
-			MaxPause: PauseLimit, Speech: SpeechOptions(),
+			MaxPause: PauseLimit, Speech: SpeechOptions(), LastInReel: j == len(all)-1,
 		})
 
 		split := splitRun(keep, words, all[i:j+1], d.rate)

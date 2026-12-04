@@ -771,13 +771,14 @@ part) до звука следующего, если пауза ≤ 0,5 с, ин
   `threshold`, ничего не меняется. `cutGrid.pieces` (только `CutSpan`): `pieceLead` — тихий кадр за `PadBefore`…`leadMin`
   до звука первого слова (`cutSpeechStart` до `minWordSound` внутри слова, не раньше `removedBorder`) — вдох перед словом
   не входит; `pieceTail` — tailMin…tailMax после звука последнего слова (`cutSpeechEnd`, не по концу Whisper), только у
-  вырезанного продолжения (у конца исходника — `tail`); `pauseEdges` — края паузы до `minWordSound` внутри слов и до
+  части, за которой в рилс идёт другая (у последней части рилс — `SpanData.LastInReel` — и у конца исходника прежний
+  `tail`: затухание, финальная фраза не обрывается); `pauseEdges` — края паузы до `minWordSound` внутри слов и до
   соседнего слова, без ограничения серединой (раскладка отдаёт слово ближайшему интервалу); `compressSilences` — любая
   тишина под порогом внутри интервала (и внутри растянутого слова Whisper) > MaxPause сжимается до `breathPause`, кроме
   тишины с целым словом над `ending` (`holdsQuietWord`). `levels.json`: `threshold` — порог reel, `ending` — порог
   склейки; measure пересчитывает порог из `floor`/`loud`, так что старый `levels.json` даёт тот же. Проверка —
   `roughcut.TestCutSpanBreaths`, `TestQuietEndingWithReelThreshold`, `TestCompressSilencesQuietWord`,
-  `TestSpeechOptionsThreshold`, `reel.TestRenderAndMeasureAgree` (render без пауз и речи на стыках по порогу measure),
+  `TestSpeechOptionsThreshold`, `reel.TestBuildLayoutReelEnd`, `TestRenderAndMeasureAgree` (render без пауз и речи на стыках по порогу measure),
   `TestFindPausesWithoutEndings`, `TestSpeechThreshold`, `TestRevealTimes`.
 
 ### База знаний

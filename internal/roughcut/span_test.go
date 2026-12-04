@@ -164,6 +164,7 @@ func TestCutSpanBreaths(t *testing.T) {
 		from, to int
 		sound    *ffmpeg.Levels
 		options  SpeechOptions
+		last     bool
 		check    func(t *testing.T, keep []Interval)
 	}{
 		{
@@ -179,6 +180,20 @@ func TestCutSpanBreaths(t *testing.T) {
 				end := keep[len(keep)-1].End
 				assert.GreaterOrEqual(t, end, 2.0+tailMin-1e-3, "the decay of «два» kept")
 				assert.LessOrEqual(t, end, 2.0+tailMax+1e-3, "not to Whisper's end")
+			},
+		},
+		{
+			name:  "the end of the reel: the tail of the end of the source, the last phrase not cut short",
+			words: []transcription.Word{word("раз", 1.0, 1.5), word("два", 1.6, 2.6), word("три", 2.8, 3.2)},
+			from:  0, to: 1, options: reel, last: true,
+			sound: cleanSound(4, [3]float64{1.0, 1.5, cleanSpeech}, [3]float64{1.6, 2.0, cleanSpeech},
+				[3]float64{2.3, 2.5, cleanBreath}, [3]float64{2.8, 3.2, cleanSpeech}),
+			check: func(t *testing.T, keep []Interval) {
+				t.Helper()
+				require.NotEmpty(t, keep)
+				end := keep[len(keep)-1].End
+				assert.GreaterOrEqual(t, end, 2.6-1e-3, "to Whisper's end of «два» and the decay after it")
+				assert.LessOrEqual(t, end, 2.8+1e-3, "not into «три»")
 			},
 		},
 		{
@@ -252,7 +267,7 @@ func TestCutSpanBreaths(t *testing.T) {
 
 			tt.check(t, CutSpan(&SpanData{
 				Words: tt.words, From: tt.from, To: tt.to, Levels: tt.sound, Duration: 4, FrameRate: testFPS,
-				MaxPause: 0.3, Speech: tt.options,
+				MaxPause: 0.3, Speech: tt.options, LastInReel: tt.last,
 			}))
 		})
 	}

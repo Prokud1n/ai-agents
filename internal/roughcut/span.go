@@ -23,12 +23,16 @@ type SpanData struct {
 	MaxPause float64
 	// Speech tunes the threshold of speech (the reel tools: under it breaths and the room are silence).
 	Speech SpeechOptions
+	// LastInReel: the piece ends the reel — its last phrase keeps the tail of the end of the source (cutGrid.tail: the
+	// decay, edgeTail after the sound), not the short tail of a joint (pieceTail).
+	LastInReel bool
 }
 
 // CutSpan is the kept intervals of the piece, on the frame grid, in the order of the source: the start at the sound of
 // its first word (pieceLead: the lead before it, never into a breath before it nor into the sound of the removed word
 // before it — removedBorder), the end after the tail of the sound of its last word (pieceTail: by the sound, not by
-// Whisper's end of the word; never into the sound of the removed word after it), the pauses inside heard longer than
+// Whisper's end of the word; the tail of the end of the source for the last piece of the reel; never into the sound
+// of the removed word after it), the pauses inside heard longer than
 // MaxPause compressed to breathPause (cutGrid.pause between the words, compressSilences — every silence under the
 // threshold of speech, inside the words Whisper stretched over it too). Without the contrast of the levels the
 // margins around the words (defaultPadBefore, defaultPadAfter) are kept, and a longer pause is cut down to them. Nil
@@ -49,7 +53,7 @@ func CutSpan(d *SpanData) []Interval {
 
 	var grid *cutGrid
 	if levels := newSpeechLevelsWith(d.Levels, d.Speech); levels != nil {
-		grid = &cutGrid{levels: levels, fps: d.FrameRate, pieces: true}
+		grid = &cutGrid{levels: levels, fps: d.FrameRate, pieces: true, reelEnd: d.LastInReel}
 	}
 
 	duration := max(d.Duration, d.Words[d.To].End)

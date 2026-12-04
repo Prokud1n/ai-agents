@@ -491,7 +491,7 @@ func (b *intervalBuilder) finish(duration float64, reasons []CutReason) {
 			to = max(b.grid.levels.removedBorder(to, prev.End, backward), prev.End)
 		}
 
-		if b.grid.pieces && len(b.pending) > 0 {
+		if b.grid.pieces && !b.grid.reelEnd && len(b.pending) > 0 {
 			// A joint of a reel: the end by the sound, not by Whisper's end of the word (it may be stretched).
 			b.cur.End = max(b.grid.pieceTail(prev, to), b.cur.Start)
 			end = b.cur.End
