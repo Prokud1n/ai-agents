@@ -74,8 +74,8 @@ func TestRevealLines(t *testing.T) {
 			}
 
 			assert.Equal(t, tt.starts, starts)
-			// Translucent words: 65 % of the fill and of the shadow (40 % of black: 0x99 → 0xDC).
-			assert.Len(t, tt.starts, strings.Count(text, `\1a&HA6&\4a&HDC&\t(`))
+			// Translucent words: 45 % of the fill and of the shadow (40 % of black: 0x99 → 0xC7), seen at about 55 %.
+			assert.Len(t, tt.starts, strings.Count(text, `\1a&H73&\4a&HC7&\t(`))
 			assert.Equal(t, tt.opaque, strings.Count(text, `{\1a&H00&\4a&H99&}`))
 			assert.Equal(t, tt.lines-1, strings.Count(text, assLineBreak), "the lines as they are")
 			assert.Equal(t, strings.ReplaceAll(tt.sub.Text, "\n", ""), plainText(text), "no word added or lost")
@@ -109,7 +109,7 @@ func TestExplicitRevealDocument(t *testing.T) {
 
 	doc := ExplicitDocument(data, &style)
 
-	assert.Contains(t, doc, "0:00:01.00,0:00:02.00,Main,,0,0,0,,{\\q2\\fad(200,0)}{\\1a&HA6&\\4a&HDC&\\t(0,80,")
+	assert.Contains(t, doc, "0:00:01.00,0:00:02.00,Main,,0,0,0,,{\\q2\\fad(200,0)}{\\1a&H73&\\4a&HC7&\\t(0,80,")
 	assert.Contains(t, doc, "\\t(500,580,\\1a&H00&\\4a&H99&)}два\n")
 	assert.Contains(t, doc, "{\\q2\\fad(200,0)}три\n", "without moments the line is as before")
 }
@@ -326,15 +326,24 @@ func TestExplicitTypewriterHook(t *testing.T) {
 	assert.NotContains(t, doc, `\p1`, "no speed lines without speed_lines")
 }
 
-// hookEvents are the events of the Hook style on its layer, in order.
+// hookEvents are the events of the Hook style on its layer, in order, without the soft shadow of the text (its
+// blurred copy, W2.2).
 func hookEvents(doc string) []string {
 	var out []string
 
 	for line := range strings.SplitSeq(doc, "\n") {
-		if strings.HasPrefix(line, "Dialogue: 2,") && strings.Contains(line, ","+hookStyleName+",") {
+		if strings.HasPrefix(line, "Dialogue: 2,") && strings.Contains(line, ","+hookStyleName+",") &&
+			!strings.Contains(line, `\blur`) {
 			out = append(out, line)
 		}
 	}
 
 	return out
+}
+
+func TestRevealVisibility(t *testing.T) {
+	t.Parallel()
+
+	// W2.2: a word not said yet is seen at about 55 % (W1.5: 35 %, almost unseen on a light wall).
+	assert.InDelta(t, 0.55, float64(opaque-revealAlpha)/opaque, 0.01)
 }

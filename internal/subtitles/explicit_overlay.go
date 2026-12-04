@@ -13,7 +13,9 @@ import (
 // The speed lines (opening.hook.speed_lines): thin white wedges from the edges of the frame towards the hook, as in a
 // comic, over its first speedLinesDuration; the set changes every speedLinesStep (2–3 frames), they fade out over the
 // last speedLinesFade. Around the middle of the hook nothing is drawn: a circle of speedLinesClear of the smaller side
-// of the frame and the hook's frame with speedLinesClearPad around it.
+// of the frame and the hook's frame with speedLinesClearPad around it; nor over the face (W2.2: on the live reel the
+// wedges reached the cheeks in the first 0.5 s) — the middle of the frame, faceLeft..faceRight of its width and
+// faceTop..faceBottom of its height (a close-up), with the pad around it.
 const (
 	speedLinesDuration = 1.0  // s
 	speedLinesStep     = 0.08 // s
@@ -28,6 +30,13 @@ const (
 	speedLinesAngleJitter = 0.35
 	// speedLinesInnerJitter: the inner end of a wedge stands up to this share of its room farther from the middle.
 	speedLinesInnerJitter = 0.35
+	// The face of a talking head in the frame (the close-up of the hook: about 30–60 % of the height), shares.
+	faceLeft   = 0.22
+	faceRight  = 0.78
+	faceTop    = 0.3
+	faceBottom = 0.6
+	// directionEpsilon: a direction this close to an axis runs along it.
+	directionEpsilon = 1e-9
 	// speedLinesMinLength: a wedge shorter than this (the edge is near the clear room) is not drawn, px.
 	speedLinesMinLength = 40.0
 	// speedLinesLayer: over the video and the subtitles, under the hook (hookLayer).
@@ -41,12 +50,13 @@ const (
 	noiseScale = 43758.5453
 )
 
-// speedLines is the geometry of the speed lines: the middle they point to, the radius of the clear circle and the
-// half size of the clear box (the hook's frame with the pad).
+// speedLines is the geometry of the speed lines: the middle they point to, the radius of the clear circle, the half
+// size of the clear box (the hook's frame with the pad) and the clear box of the face (with the pad).
 type speedLines struct {
 	center point
 	radius float64
 	half   point
+	face   [2]point
 }
 
 // speedLinesFor are the speed lines around the hook of the selection (its middle and its frame at its scale).
@@ -54,11 +64,15 @@ func speedLinesFor(sel *selection) speedLines {
 	return speedLines{
 		center: sel.center, radius: speedLinesClear * min(FrameWidth, FrameHeight),
 		half: point{x: sel.frame.x/2 + speedLinesClearPad, y: sel.frame.y/2 + speedLinesClearPad},
+		face: [2]point{
+			{x: faceLeft*FrameWidth - speedLinesClearPad, y: faceTop*FrameHeight - speedLinesClearPad},
+			{x: faceRight*FrameWidth + speedLinesClearPad, y: faceBottom*FrameHeight + speedLinesClearPad},
+		},
 	}
 }
 
-// clearDistance is how far from the middle the clear room ends in the direction of the angle: the farther of the
-// circle and the box.
+// clearDistance is how far from the middle the clear room ends in the direction of the angle: the farthest of the
+// circle, the box and the face's box the direction passes through.
 func (s speedLines) clearDistance(angle float64) float64 {
 	box := math.Inf(1)
 	if c := math.Abs(math.Cos(angle)); c > 0 {
@@ -69,7 +83,35 @@ func (s speedLines) clearDistance(angle float64) float64 {
 		box = min(box, s.half.y/sn)
 	}
 
-	return max(s.radius, box)
+	return max(s.radius, box, s.faceExit(angle))
+}
+
+// faceExit is how far from the middle the direction of the angle leaves the face's box (the slabs of its sides); 0
+// when it does not pass through it.
+func (s speedLines) faceExit(angle float64) float64 {
+	enter, exit := 0.0, math.Inf(1)
+
+	for _, axis := range []struct{ from, d, lo, hi float64 }{
+		{from: s.center.x, d: math.Cos(angle), lo: s.face[0].x, hi: s.face[1].x},
+		{from: s.center.y, d: math.Sin(angle), lo: s.face[0].y, hi: s.face[1].y},
+	} {
+		if math.Abs(axis.d) < directionEpsilon {
+			if axis.from < axis.lo || axis.from > axis.hi {
+				return 0
+			}
+
+			continue
+		}
+
+		a, b := (axis.lo-axis.from)/axis.d, (axis.hi-axis.from)/axis.d
+		enter, exit = max(enter, min(a, b)), min(exit, max(a, b))
+	}
+
+	if exit < enter || exit <= 0 {
+		return 0
+	}
+
+	return exit
 }
 
 // noise is a pseudo-random number in [0, 1) of a set, a wedge and what it decides.

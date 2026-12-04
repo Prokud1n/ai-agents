@@ -242,9 +242,44 @@ const (
 	backward = -1.0
 )
 
+// jointSpeechEnd and jointSpeechStart are cutSpeechEnd and cutSpeechStart at the edge of a piece of a reel
+// (pieceTail, pieceLead): the quiet ending of the word is held over a short hole (jointEnding, W2.2), also past
+// Whisper's edge of a word whose ending starts inside it (silentEdge keeps the edge then).
+func (s *speechLevels) jointSpeechEnd(from, inner, limit float64) float64 {
+	return s.jointEdge(from, inner, limit, forward)
+}
+
+func (s *speechLevels) jointSpeechStart(to, inner, limit float64) float64 {
+	return s.jointEdge(to, inner, limit, backward)
+}
+
+// jointEdge is heardEdge of a word edge with the held ending (d: forward — the end, backward — the start), or the
+// held ending counted from the last window of speech inside the word (back to inner) when it reaches farther: silentEdge
+// keeps Whisper's edge when the word ends quietly inside it, and the ending goes on past it.
+func (s *speechLevels) jointEdge(edge, inner, limit, d float64) float64 {
+	heard := s.heardEdgeWith(edge, inner, limit, d, 0, true)
+	speech := heard
+
+	for d*(speech-inner) > gridEpsilon && s.at(speech-d*s.window/2) <= s.threshold {
+		speech -= d * s.window
+	}
+
+	if s.at(speech-d*s.window/2) <= s.threshold {
+		return heard
+	}
+
+	return d * max(d*heard, d*s.jointEnding(speech, limit, d))
+}
+
 // heardEdge is speechEnd (d forward) or speechStart (d backward) of a word edge: times are mirrored by d, so «later»
 // is d*t > d*u for both. quietKeep is passed to silentEdge.
 func (s *speechLevels) heardEdge(edge, inner, limit, d, quietKeep float64) float64 {
+	return s.heardEdgeWith(edge, inner, limit, d, quietKeep, false)
+}
+
+// heardEdgeWith is heardEdge with the ending of the speech held over a short hole (held: jointEnding) or not
+// (withEnding).
+func (s *speechLevels) heardEdgeWith(edge, inner, limit, d, quietKeep float64, held bool) float64 {
 	first := d * math.Floor(d*edge/s.window) * s.window // the grid point at or before the edge, looking out
 	last := edge
 
@@ -259,10 +294,84 @@ scan:
 	}
 
 	if d*last > d*edge || d*inner >= d*edge {
-		return s.withEnding(last, limit, d)
+		return s.endingOf(last, limit, d, held)
 	}
 
-	return s.silentEdge(edge, inner, first, d, quietKeep)
+	return s.silentEdge(edge, inner, first, d, quietKeep, held)
+}
+
+// endingOf is jointEnding when held, withEnding otherwise.
+func (s *speechLevels) endingOf(t, limit, d float64, held bool) float64 {
+	if held {
+		return s.jointEnding(t, limit, d)
+	}
+
+	return s.withEnding(t, limit, d)
+}
+
+// The quiet ending at a joint of a reel (W2.2, the live run on 04.12): a word ending in «х» — the vowel ends, a closure of
+// 40 ms at -60…-80 dB, then «х» for 220 ms at -51 dB, over the ending level (-56.9) and under the threshold of speech
+// (-41): withEnding stops at the closure and the tail of the joint cut «х» off.
+const (
+	// JointEndingHole: a quieter stretch this short (windows at or under the ending level) between the sound of a word
+	// and its quiet ending does not end it (the closure before a final fricative).
+	JointEndingHole = 0.06
+	// MaxJointEnding: the quiet ending held over the holes is at most this long after the sound of the word.
+	MaxJointEnding = 0.3
+)
+
+// JointEnding is how many windows of db (window seconds each), counting from i (the first window past the speech,
+// going by step: 1 out of the end of a word, -1 back out of its start) are the quiet ending of the speech at a joint:
+// the windows over ending, at most maxQuietEnding of them right after the speech (as withEnding), and after a hole of
+// at most JointEndingHole of windows at or under it up to MaxJointEnding in all; 0 — none. reel render (pieceTail,
+// pieceLead) and reel measure (the pauses) count it alike.
+func JointEnding(db []float64, window, ending float64, i, step int) int {
+	if window <= 0 {
+		return 0
+	}
+
+	most := int(math.Round(MaxJointEnding / window))
+	plain := int(math.Round(maxQuietEnding / window))
+	hole := int(math.Round(JointEndingHole / window))
+	n, run, held := 0, 0, false
+
+	for k := range most {
+		j := i + step*k
+		if j < 0 || j >= len(db) || (!held && k >= plain) {
+			break
+		}
+
+		if db[j] > ending {
+			n, held, run = k+1, held || run > 0, 0
+
+			continue
+		}
+
+		run++
+		if run > hole {
+			break
+		}
+	}
+
+	return n
+}
+
+// jointEnding is the edge of the speech at t (looking out by d) moved over its quiet ending at a joint (JointEnding),
+// never past limit; t itself when the threshold is the ending level (the rough cut).
+func (s *speechLevels) jointEnding(t, limit, d float64) float64 {
+	if s.ending >= s.threshold {
+		return t
+	}
+
+	first := int(math.Floor(t/s.window + gridEpsilon))
+	if d < 0 {
+		first = int(math.Ceil(t/s.window-gridEpsilon)) - 1
+	}
+
+	n := JointEnding(s.db, s.window, s.ending, first, int(d))
+	out := t + d*float64(n)*s.window
+
+	return d * max(min(d*out, d*limit), d*t)
 }
 
 // withEnding is the edge of the speech at t (looking out by d) moved over its ending: the windows past it louder than
@@ -293,7 +402,7 @@ func (s *speechLevels) withEnding(t, limit, d float64) float64 {
 // left 0.9 s of silence at a joint): the edge goes back to quietKeep after the speech (and its ending, withEnding)
 // then. A word with no window of speech down to inner (said quietly all through) keeps its quiet edge. first is the
 // grid point at or before the edge, looking out.
-func (s *speechLevels) silentEdge(edge, inner, first, d, quietKeep float64) float64 {
+func (s *speechLevels) silentEdge(edge, inner, first, d, quietKeep float64, held bool) float64 {
 	clamp := func(t float64) float64 { return d * max(min(d*t, d*edge), d*inner) }
 	quiet, quietFound := inner, false
 
@@ -309,7 +418,7 @@ func (s *speechLevels) silentEdge(edge, inner, first, d, quietKeep float64) floa
 		}
 
 		if spoken := clamp(t + d*s.window); d*(quiet-spoken) > maxQuietEnding+gridEpsilon {
-			return clamp(s.withEnding(spoken, edge, d) + d*quietKeep)
+			return clamp(s.endingOf(spoken, edge, d, held) + d*quietKeep)
 		}
 
 		return quiet
@@ -572,9 +681,10 @@ func (g *cutGrid) lead(start, from float64) float64 {
 // padBefore..leadMin before the sound of the word, found inside the word too (Whisper started it early, in the silence
 // or in a breath), never before from. A breath before the word under the threshold of speech stays out of the piece
 // unless it is within padBefore of the sound (W1.6: a piece started in the middle of a breath, its sound switched on
-// from the digital silence of the joint); one over the threshold is speech.
+// from the digital silence of the joint); one over the threshold is speech. A quiet start over the ending level right
+// before the sound, also across a short hole, is its part (jointEnding, W2.2).
 func (g *cutGrid) pieceLead(w transcription.Word, from, padBefore float64) float64 {
-	heard := g.levels.cutSpeechStart(w.Start, w.End-minWordSound, max(w.Start-speechReach, from))
+	heard := g.levels.jointSpeechStart(w.Start, w.End-minWordSound, max(w.Start-speechReach, from))
 	start := g.quietest(max(heard-padBefore, from), max(heard-leadMin, from), false)
 
 	return max(min(start, heard), from, 0)
@@ -582,11 +692,11 @@ func (g *cutGrid) pieceLead(w transcription.Word, from, padBefore float64) float
 
 // pieceTail is the end of a piece of a reel after its last word prev, not after to (the border of the removed word
 // after it), as the tail at a joint around removed words: the quietest frame tailMin..tailMax after the sound of the
-// word (with its ending), found inside the word too (Whisper stretched it into the silence or a breath after it). The
-// silence and the breath before the removed continuation stay out of the piece (W1.6: 0.7 s of the stretched last word
-// at a joint).
+// word (with its ending, held over a short closure — jointEnding, W2.2), found inside the word too (Whisper stretched
+// it into the silence or a breath after it). The silence and the breath before the removed continuation stay out of
+// the piece (W1.6: 0.7 s of the stretched last word at a joint).
 func (g *cutGrid) pieceTail(prev transcription.Word, to float64) float64 {
-	heard := g.levels.cutSpeechEnd(prev.End, prev.Start+minWordSound, min(prev.End+speechReach, to))
+	heard := g.levels.jointSpeechEnd(prev.End, prev.Start+minWordSound, min(prev.End+speechReach, to))
 	end := g.quietest(min(heard+tailMin, to), min(heard+tailMax, to), true)
 
 	return min(max(end, heard), to)

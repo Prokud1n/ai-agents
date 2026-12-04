@@ -128,12 +128,61 @@ func TestValidate(t *testing.T) {
 		{
 			name:     "hook lines",
 			cut:      func(c *Cut) { c.Opening.Hook.Lines = []string{"А", "Б", "В", "Г"} },
-			expected: []string{"opening.hook.lines: 4 lines, want 1–3"},
+			expected: []string{"opening.hook.lines: 4 lines, want 0–3"},
 		},
 		{
-			name:     "hook without lines",
-			cut:      func(c *Cut) { c.Opening.Hook.Lines = nil },
-			expected: []string{"opening.hook.lines: 0 lines"},
+			name: "valid hook without lines: the speech with its subtitles",
+			cut: func(c *Cut) {
+				c.Opening.Hook.Lines, c.Opening.Hook.Animation, c.Opening.Hook.Zoom = nil, NoneHookAnimation, 1.3
+			},
+		},
+		{
+			name: "hook without lines animated, with speed lines",
+			cut: func(c *Cut) {
+				c.Opening.Hook.Lines, c.Opening.Hook.Animation, c.Opening.Hook.SpeedLines = []string{}, TypewriterHookAnimation, true
+			},
+			expected: []string{
+				`opening.hook.animation: "typewriter" with no lines, want "none"`,
+				"opening.hook.speed_lines: true with no lines, want false",
+			},
+		},
+		{
+			name: "valid topic first, three lines",
+			cut: func(c *Cut) {
+				c.Titles = append([]Title{{Text: "ПОЧЕМУ ПЛАНКА\nНЕ РАБОТАЕТ\nУ НОВИЧКОВ", Kind: TopicTitleKind, At: w5,
+					Until: w9}}, c.Titles...)
+			},
+		},
+		{
+			name: "topic not first, two topics",
+			cut: func(c *Cut) {
+				c.Titles = []Title{
+					{Text: "ТЕМА", Kind: TopicTitleKind, At: w5, Until: w6},
+					{Text: "РАЗДЕЛ 1", Kind: SectionTitleKind, At: w20, Until: w25},
+					{Text: "ТЕМА 2", Kind: TopicTitleKind, At: "w27", Until: UntilEnd},
+				}
+			},
+			expected: []string{
+				`titles[2].kind: "topic" goes first among the titles`,
+				`titles[2].kind: one "topic" title at most: titles[0] is one`,
+			},
+		},
+		{
+			name: "topic of four lines",
+			cut: func(c *Cut) {
+				c.Titles[0] = Title{Text: "А\nБ\nВ\nГ", Kind: TopicTitleKind, At: w20, Until: w25}
+			},
+			expected: []string{"titles[0].text: 4 lines, want at most 3"},
+		},
+		{
+			name:     "section of three lines",
+			cut:      func(c *Cut) { c.Titles[0].Text = "А\nБ\nВ" },
+			expected: []string{"titles[0].text: 3 lines, want at most 2"},
+		},
+		{
+			name:     "topic under the hook",
+			cut:      func(c *Cut) { c.Titles[0] = Title{Text: "ТЕМА", Kind: TopicTitleKind, At: w3, Until: w9} },
+			expected: []string{"titles[0].at: w3 starts 1.8 s into the main part, during the hook (at least 2.0 s)"},
 		},
 		{
 			name:     "hook line too long",

@@ -14,8 +14,9 @@ import (
 // The reveal of the words (subtitle_reveal words): the whole line is shown at once, translucent, and every word
 // becomes opaque when its sound starts.
 const (
-	// revealAlpha: a word not said yet is this transparent (0xA6 of 0xFF: about 65 %).
-	revealAlpha = 0xA6
+	// revealAlpha: a word not said yet is this transparent (0x73 of 0xFF: about 45 %, seen at about 55 %). W2.2: 65 %
+	// of W1.5 left the words almost unseen on a light wall.
+	revealAlpha = 0x73
 	// revealFade: a word becomes opaque over this, ms.
 	revealFade = 80
 )
@@ -146,6 +147,18 @@ func typewriterSteps(start, end float64, total int, fade float64) []typewriterSt
 // cursor is on) — so a letter never moves as the rest is typed: the letters not typed yet are there, transparent
 // (\alpha&HFF&); libass never wraps them (\q2).
 func typewriterEvents(h *ExplicitHook, words []string, lines [][2]int, sel *selection, style *Style) string {
+	return typewriterEventsWith(h, words, lines, sel, style, "")
+}
+
+// typewriterEventsWith are typewriterEvents with the look added to the tags of every event (the soft shadow).
+func typewriterEventsWith(
+	h *ExplicitHook,
+	words []string,
+	lines [][2]int,
+	sel *selection,
+	style *Style,
+	look string,
+) string {
 	runes := make([][]rune, 0, len(lines))
 	total := 0
 
@@ -155,7 +168,7 @@ func typewriterEvents(h *ExplicitHook, words []string, lines [][2]int, sel *sele
 		total += len(r)
 	}
 
-	head := `{\an5\q2` + placeTags(sel.center, sel.center, 0) + scaleTags(float64(sel.scale))
+	head := `{\an5\q2` + placeTags(sel.center, sel.center, 0) + scaleTags(float64(sel.scale)) + look
 	fade := min(style.Hook.Fade, int((h.End-h.Start)*millisPerSecond)/2)
 	steps := typewriterSteps(h.Start, h.End, total, float64(fade)/millisPerSecond)
 

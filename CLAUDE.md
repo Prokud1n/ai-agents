@@ -689,8 +689,7 @@ transcript.json сразу → luma; существующий transcript.json н
 кадровой сетке; у слова ещё `heard` — начало звука (`roughcut.Onsets.Start` = `speechStart` не раньше конца прошлого
 слова и начала части; без контраста — Whisper), `timeline.words` — по Whisper. Субтитр: от звука первого слова (в своей
 part) до звука следующего, если пауза ≤ 0,5 с, иначе конец последнего + 0,3 с, ≥ 0,6 с, не в следующий, у тизера — не
-за тизер; начатый под хуком — с конца хука, целиком под ним — не рисуется (`under_hook`: `shifted`/`hidden` в
-`timeline.subtitles`, warn); хук — с начала основной части на `HookDuration` (конец на сетке); заголовок — от звука `at`
+за тизер; под хуком со строками — в своё время под ними (`under_hook: below`, W2.2; до W2.2 — `shifted`/`hidden`); хук — с начала основной части на `HookDuration` (конец на сетке); заголовок — от звука `at`
 до конца `until`/рилс, начало под хуком → конец хука. Рендер — `subtitles.BurnExplicit` (`ExplicitDocument`: стиль
 тренера `DefaultStyle`, `SUBTITLES_STYLE_FILE` игнорируется с warn; тексты как есть — без `fixOrthography`/`censor`/
 группировки, экранирование `escapeText`, `\q2`; субтитры `Main` с `\fscx` для длинной строки, `\fad` — каждой при
@@ -701,7 +700,7 @@ part) до звука следующего, если пауза ≤ 0,5 с, ин
 текст — warn) поверх `ffmpeg.Cut` с `Framing` (`FrameSpan`: масштаб части 1,0–1,6, на время хука — `hook.zoom` вместо
 него, смена масштаба в конце хука переносится на стык ближе `reel.HookZoomSnap` 0,3 с, иначе при другом зуме — warn
 «посреди фразы»; окно — `zoomWindow`; масштабы округляются до 0,05 — своя копия crop+scale на каждый, `overlay` с
-`enable`; ч/б тизера — `hue=s=0` после grade), `Grade{Warmth: 2}` без тени и кривой, denoise, `LoudnessTarget` −15
+`enable`; ч/б тизера — `hue=s=0` после grade), grade по яркости исходника (`reel.fitGrade`, W2.2), denoise, `LoudnessTarget` −15
 (`reel.RenderLoudness`). `ffmpeg.groupSegments` не объединяет кусок, идущий в исходнике назад (тизер с конца,
 перестановка), с предыдущим: свой вход, `mergeGroups` такие стыки не сливает (входов больше лимита памяти —
 `ffmpeg.CutInputs`, warn с числами). Старый `timeline.json` удаляется до рендера, новый пишется после `reel.mp4`;
@@ -725,7 +724,7 @@ part) до звука следующего, если пауза ≤ 0,5 с, ин
   субтитрами, а не в центре верхней половины (там субтитры и REC), «ISO 200 1/60 F1.8» над нижней зоной Instagram;
   тексты — константы. `ExplicitSubtitle.Reveal` (`revealLines`): строка видна сразу с `\1a`/`\4a` на 65 % прозрачнее
   стиля, каждое слово с буквой или цифрой (`RevealWords`; «—» берёт вид слова перед ним) — `\t(t,t+80,…)` к стилю от
-  `heard` своего слова; сказанное до начала субтитра (сдвиг под хук) — сразу непрозрачно. `reel.subtitleHeard` — `heard`
+  `heard` своего слова (с W2.2 — на 45 % прозрачнее, `revealAlpha`); сказанное до начала субтитра — сразу непрозрачно. `reel.subtitleHeard` — `heard`
   и текст слов `from..to` в порядке рилс в своей part, `revealTimes` — по порядку; при другом числе слов —
   `alignReveal` (W1.6: слова сверяются по буквам; дефисное слово текста = 2 слова Whisper — его части до и после
   дефиса, и наоборот; не совпало — равномерно от первого до последнего с warn. `underHook`: остаток после хука < `reel.MinShiftedShown` 0,5 с — `hidden`; `warnConfig`
@@ -788,6 +787,34 @@ part) до звука следующего, если пауза ≤ 0,5 с, ин
   `TestCompressSilencesBursts`, `TestSpeechOptionsThreshold`, `reel.TestBuildLayoutReelEnd`, `TestRenderAndMeasureAgree`
   (render без пауз и речи на стыках по порогу measure), `TestFindPausesWithoutEndings`, `TestSoundOnsetQuietStart`,
   `TestSpeechThreshold`, `TestQuietWords`, `TestRevealTimes`.
+- Хук-зацепка и читаемость reel (W2.2, по живому прогону 04.12 против эталона тренера). Контракт: `opening.hook.lines`
+  0–3 (пусто — хук без цветного текста: `animation` только `none`, `speed_lines` false; `until`/`zoom` — время и
+  крупный план; render не рисует хук, субтитры на обычном месте); `titles[].kind: topic` — не больше одного, первым,
+  ≤ `MaxTopicLines` 3 строк, время — как у заголовков (после `hook.until`, ≥ 2,0 с основной части);
+  `subtitle_reveal` пусто = `phrase` (`SubtitleReveal.ByWords`); `cut.md` и `testdata/plank` (субтитр под хуком,
+  хук без строк с темой — `TestValidateExample`) — в паре с validate. Субтитры под хуком — в своё время
+  (`underHook` → `BelowUnderHook`, `shifted`/`hidden` и `MinShiftedShown` удалены; measure — лаг как у любого
+  субтитра). explicit-путь (`subtitles.ExplicitStyle`: продуктовый `DefaultStyle`/`style.yaml` не меняются): хук и тема
+  ×1,25 (`explicitHookGrowth`, кегль 153), поля 54 px (строка ≤ 90 % ширины), `HookStyle.widthFactor` 0,82 — libass
+  рисует Fira ExtraBold уже, чем дают advances (`hookTextWidth`; в продукте 0 — без поправки); мягкая тень — тёмная
+  размытая копия текста (`shadowTags`: 65 %, `\blur6`, сдвиг 4 px) перед ним у still/select/typewriter.
+  `textBlock`/`blockOf` (`explicit_hook.go`): при субтитрах одновременно с хуком (или темой) место под их
+  фактическим числом строк + `hook.gap` в верхних `explicitTextBottom` 38 % кадра — хук поднимается до верхней строки
+  + gap, потом уменьшается масштабом; субтитры — `hook.gap` под ним (`textBlock.subtitles`, не выше `margin_top`).
+  Тема (`ExplicitTitle.Topic`) — статично стилем хука с тенью (`topicEvents`), субтитры под ней. Линии скорости не
+  заходят на лицо: `faceExit` — бокс 22–78 % ширины × 30–60 % высоты (+ pad). Проявление слов — `revealAlpha` 0x73
+  (видимость ≈ 55 %). Цвет кадра: `reel/grade.go` — копия подбора `mediaworker` (без импорта): `fitGrade` (тень верха
+  `topFor`: ≥ 30 %, верх темнее низа на `topGap` 16, ≤ 0,7, пол средней 96; кривая — самая слабая до −0,5 EV к средней
+  99), по `source.json` luma (нет — `MeanLuma` как `transcribe`, ошибка — пресет −0,3 EV/30 %); исходник шире 9:16
+  (pad) — тень как задана; строка «Цвет кадра» (`gradeNote`) — в лог render; 153/130/96 → оценка 79/120/95 (эталон
+  78/124/94). Стыки: `roughcut.JointEnding` — тихое окончание над `ending` после смычки ≤ `JointEndingHole` 60 мс до
+  `MaxJointEnding` 0,3 с (без смычки — как раньше, ≤ 0,15 с) в `pieceTail`/`pieceLead` (`jointEdge`: и от последнего
+  окна речи внутри слова) и в measure (`withoutEndings`). Проверка — `TestValidate` (пустой хук, topic),
+  `TestUnderHook`, `subtitles.TestExplicitHookBlock` (хук 1–3 строки × субтитр 1–2), `TestExplicitHookBlockAlone`,
+  `TestExplicitTopic`, `TestExplicitStyle`, `TestSpeedLinesGeometry` (не на лице), `TestRevealVisibility`,
+  `reel.TestFitGrade`, `roughcut.TestCutSpanQuietEndingAfterClosure`, `TestJointEnding`,
+  `TestFindPausesWithoutEndings`, с ffmpeg — `TestRenderWithFFmpeg` (субтитр под хуком виден),
+  `TestRenderGradeWithFFmpeg` (светлый верх → верх темнее низа > 10).
 
 ### База знаний
 

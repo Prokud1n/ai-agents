@@ -28,10 +28,18 @@ func TestValidateExample(t *testing.T) {
 					Hook:    &Hook{Lines: []string{"3 ОШИБКИ В ПЛАНКЕ"}, Until: "w11", Animation: SelectBoxHookAnimation, Zoom: 1},
 				}
 
-				teaser := c.Subtitles[5]
+				teaser := c.Subtitles[6]
 				teaser.Part = TeaserSubtitlePart
 				c.Subtitles = append([]Subtitle{teaser}, c.Subtitles...)
-				c.Subtitles[6].Part = MainSubtitlePart
+				c.Subtitles[7].Part = MainSubtitlePart
+			},
+		},
+		{
+			name: "the hook without lines, the topic right after it",
+			cut: func(c *Cut) {
+				c.Opening.Hook = &Hook{Lines: []string{}, Until: "w9", Animation: NoneHookAnimation, Zoom: 1.3}
+				c.Titles = append([]Title{{Text: "3 ОШИБКИ\nВ ПЛАНКЕ", Kind: TopicTitleKind, At: "w10", Until: "w11"}},
+					c.Titles...)
 			},
 		},
 	}

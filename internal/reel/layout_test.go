@@ -271,24 +271,25 @@ func TestSubtitleTimes(t *testing.T) {
 func TestUnderHook(t *testing.T) {
 	t.Parallel()
 
-	hook := &TimelineHook{ReelStart: 2, ReelEnd: 4}
+	hook := &TimelineHook{ReelStart: 2, ReelEnd: 4, Lines: []string{"ХУК"}}
 
 	tests := []struct {
 		name     string
 		input    TimelineSubtitle
 		expected TimelineSubtitle
+		noLines  bool
 	}{
 		{
-			name: "wholly under the hook: hidden", input: TimelineSubtitle{ReelStart: 2.1, ReelEnd: 3.1},
-			expected: TimelineSubtitle{ReelStart: 2.1, ReelEnd: 3.1, UnderHook: HiddenUnderHook},
+			name: "wholly under the hook: below it, at its time", input: TimelineSubtitle{ReelStart: 2.1, ReelEnd: 3.1},
+			expected: TimelineSubtitle{ReelStart: 2.1, ReelEnd: 3.1, UnderHook: BelowUnderHook},
 		},
 		{
-			name: "starts under it: from its end", input: TimelineSubtitle{ReelStart: 3.5, ReelEnd: 4.5},
-			expected: TimelineSubtitle{ReelStart: 4, ReelEnd: 4.5, UnderHook: ShiftedUnderHook},
+			name: "starts under it: below it, not shifted", input: TimelineSubtitle{ReelStart: 3.5, ReelEnd: 4.45},
+			expected: TimelineSubtitle{ReelStart: 3.5, ReelEnd: 4.45, UnderHook: BelowUnderHook},
 		},
 		{
-			name: "starts under it, less than 0.5 s left after it: hidden", input: TimelineSubtitle{ReelStart: 3.5, ReelEnd: 4.45},
-			expected: TimelineSubtitle{ReelStart: 3.5, ReelEnd: 4.45, UnderHook: HiddenUnderHook},
+			name: "a hook without lines: at its place", input: TimelineSubtitle{ReelStart: 2.1, ReelEnd: 3.1},
+			expected: TimelineSubtitle{ReelStart: 2.1, ReelEnd: 3.1}, noLines: true,
 		},
 		{
 			name: "after it", input: TimelineSubtitle{ReelStart: 4, ReelEnd: 5},
@@ -304,7 +305,12 @@ func TestUnderHook(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.expected, underHook(tt.input, hook))
+			h := hook
+			if tt.noLines {
+				h = &TimelineHook{ReelStart: 2, ReelEnd: 4}
+			}
+
+			assert.Equal(t, tt.expected, underHook(tt.input, h))
 		})
 	}
 }

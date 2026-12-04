@@ -38,10 +38,14 @@ func TestSpeedLinesGeometry(t *testing.T) {
 
 			for set := range 13 { // the sets of a second
 				wedges := lines.wedges(set)
-				assert.GreaterOrEqual(t, len(wedges), 12, "set %d", set)
+				assert.GreaterOrEqual(t, len(wedges), 8, "set %d", set)
 				assert.LessOrEqual(t, len(wedges), 20, "set %d", set)
 
 				for _, w := range wedges {
+					// W2.2: the wedges stay off the face (the middle of the frame, 30–60 % of its height).
+					assert.False(t, w[0].x > faceLeft*FrameWidth && w[0].x < faceRight*FrameWidth &&
+						w[0].y > faceTop*FrameHeight && w[0].y < faceBottom*FrameHeight, "not on the face: %v", w[0])
+
 					for _, p := range w {
 						assert.GreaterOrEqual(t, math.Hypot(p.x-lines.center.x, p.y-lines.center.y), radius-edgeSlack,
 							"the middle is clear")

@@ -53,7 +53,9 @@ const (
 )
 
 // Hook is the title over the start of the main part: to the end of the word Until (of the main part, where the phrase
-// of the hook ends), HookDuration of it from the start of the main part.
+// of the hook ends), HookDuration of it from the start of the main part. No Lines (W2.2): the hook is the speech with
+// its subtitles alone — no coloured text, Animation none and no SpeedLines; Until and Zoom still make its time and its
+// close-up.
 type Hook struct {
 	Lines      []string      `json:"lines"`
 	Until      string        `json:"until"`
@@ -100,13 +102,18 @@ const (
 type SubtitleReveal string
 
 const (
-	// DefaultSubtitleReveal (empty) is WordsSubtitleReveal.
+	// DefaultSubtitleReveal (empty) is PhraseSubtitleReveal (W2.2; it was WordsSubtitleReveal).
 	DefaultSubtitleReveal SubtitleReveal = ""
 	// WordsSubtitleReveal: the words of a line appear as they are said.
 	WordsSubtitleReveal SubtitleReveal = "words"
 	// PhraseSubtitleReveal: the line appears whole.
 	PhraseSubtitleReveal SubtitleReveal = "phrase"
 )
+
+// ByWords: the words of a line appear as they are said (only WordsSubtitleReveal; empty is the phrase).
+func (r SubtitleReveal) ByWords() bool {
+	return r == WordsSubtitleReveal
+}
 
 // TitleKind is the kind of a title.
 type TitleKind string
@@ -115,6 +122,9 @@ const (
 	SectionTitleKind TitleKind = "section"
 	ItemTitleKind    TitleKind = "item"
 	CTATitleKind     TitleKind = "cta"
+	// TopicTitleKind is the topic of the reel after the hook (W2.2): at most one, the first of the titles, up to
+	// MaxTopicLines lines, drawn as large as the hook.
+	TopicTitleKind TitleKind = "topic"
 )
 
 // TitlePlace is where a title stands relative to the subtitle line.

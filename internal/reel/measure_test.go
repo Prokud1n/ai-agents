@@ -238,16 +238,17 @@ func TestScanSubtitleUnderHook(t *testing.T) {
 	t.Parallel()
 
 	tl := roundTimeline()
+	// W2.2: a subtitle under the hook is shown at its time — its lag is that of any subtitle, the field goes on.
 	tl.Subtitles = []TimelineSubtitle{
-		{Index: 0, ReelStart: 2, ReelEnd: 2, UnderHook: HiddenUnderHook},
-		{Index: 1, ReelStart: 2.3, ReelEnd: 3.6, UnderHook: ShiftedUnderHook},
+		{Index: 0, ReelStart: 0.25, ReelEnd: 1.5, UnderHook: BelowUnderHook},
+		{Index: 1, ReelStart: 2.3, ReelEnd: 3.6},
 	}
 
 	got := (&soundScan{}).subtitles(tl, roundCut())
 
 	assert.Equal(t, []MeasureSubtitle{
-		{Index: 0, Onset: NoOnsetSource, UnderHook: HiddenUnderHook},
-		{Index: 1, Lag: 0.1, Onset: WhisperOnsetSource, Shown: 1.3, UnderHook: ShiftedUnderHook},
+		{Index: 0, Lag: 0.05, Onset: WhisperOnsetSource, Shown: 1.25, UnderHook: BelowUnderHook},
+		{Index: 1, Lag: 0.1, Onset: WhisperOnsetSource, Shown: 1.3},
 	}, got)
 }
 

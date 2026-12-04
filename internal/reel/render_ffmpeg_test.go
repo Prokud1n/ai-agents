@@ -36,7 +36,9 @@ const (
 	greyChroma = 4.0
 	// textLuma: a pixel this bright in the dark picture is the white text.
 	textLuma = 200
-	fontsDir = "../../assets/fonts"
+	// underHookCheck: the subtitle under the hook is read this long after it starts (it has faded in), s.
+	underHookCheck = 0.3
+	fontsDir       = "../../assets/fonts"
 )
 
 // renderWords are the words of the source (synthetic, in our own words): a pause of 0.9 s between w2 and w3.
@@ -120,10 +122,21 @@ func TestRenderWithFFmpeg(t *testing.T) {
 func renderSynthetic(t *testing.T, cut string) (result *RenderResult, video string) {
 	t.Helper()
 
+	return renderSyntheticOf(t, cut, generateRenderSource)
+}
+
+// renderSyntheticOf is renderSynthetic of the source the generator writes.
+func renderSyntheticOf(
+	t *testing.T,
+	cut string,
+	generate func(t *testing.T, path string, words []whisper.Word),
+) (result *RenderResult, video string) {
+	t.Helper()
+
 	dir := t.TempDir()
 	src := filepath.Join(dir, testSource)
 	words := renderWords()
-	generateRenderSource(t, src, words)
+	generate(t, src, words)
 
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	runner := ffmpeg.NewRunner(&config.FFmpeg{Timeout: 3 * time.Minute})
@@ -186,9 +199,9 @@ func assertTimeline(t *testing.T, tl *Timeline) {
 
 	require.Len(t, tl.Subtitles, 3)
 	assert.InDelta(t, tl.Words[0].ReelStart, tl.Subtitles[0].ReelStart, 0.02, "a subtitle starts with the sound of its first word")
-	assert.Equal(t, ShiftedUnderHook, tl.Subtitles[1].UnderHook, "w8 starts under the hook")
-	assert.InDelta(t, tl.Hook.ReelEnd, tl.Subtitles[1].ReelStart, 1e-9)
 	require.NotNil(t, tl.Hook)
+	assert.Equal(t, BelowUnderHook, tl.Subtitles[1].UnderHook, "w8 starts under the hook: shown under it")
+	assert.Less(t, tl.Subtitles[1].ReelStart, tl.Hook.ReelEnd, "at its time, not shifted to the end of the hook")
 	assert.InDelta(t, tl.Parts[1].ReelStart, tl.Hook.ReelStart, 1e-3, "the hook starts the main part")
 	assert.InDelta(t, HookMinDuration, tl.Hook.ReelEnd-tl.Hook.ReelStart, renderFrame)
 	require.Len(t, tl.Titles, 1)
@@ -236,6 +249,13 @@ func assertPicture(t *testing.T, path string, tl *Timeline) {
 		corner := readRegion(t, path, at, region{x: 20, y: 1720, w: 100, h: 100})
 		assert.Equal(t, p.Zoom == 1, corner.mean > textLuma, "part %d: the box out of the zoom window (%.0f)", i, corner.mean)
 	}
+
+	// W2.2: the subtitle that starts under the hook is shown at its time, under the lines of the hook, in the top 38 %.
+	under := tl.Subtitles[1]
+	at := min(under.ReelStart+underHookCheck, tl.Hook.ReelEnd-renderFrame)
+	require.Less(t, under.ReelStart, at)
+	assert.Greater(t, readRegion(t, path, at, region{x: 200, y: 455, w: 680, h: 275}).peak, byte(textLuma),
+		"the subtitle under the hook")
 
 	upper := region{x: 200, y: 455, w: 680, h: 150}
 	shown := tl.Subtitles[2]

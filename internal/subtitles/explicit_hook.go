@@ -1,0 +1,183 @@
+package subtitles
+
+import (
+	"fmt"
+	"math"
+	"strings"
+)
+
+// The hook and the topic of reel render (W2.2): larger than the product's hook, with a dark soft shadow, as in the
+// trainer's reel (its capitals about 90 px high, a line up to about 90 % of the width); the subtitles shown with them
+// stand under their lines. The product's style (BurnSubtitles, style.yaml) does not change: these are the explicit
+// path's own (ExplicitStyle).
+const (
+	// explicitHookGrowth: the hook of reel render is this much larger than the trainer's style's.
+	explicitHookGrowth = 1.25
+	// explicitHookSide: the hook's lines take up to 90 % of the width of the frame.
+	explicitHookSide = 54
+	// explicitHookWidth: libass draws a line of Fira Sans Extra Condensed ExtraBold this share of the width its advances
+	// give at the font size (measured on the render: a line of 19 capitals estimated 967 px, drawn 792); without it
+	// the hook filled only about 75 % of the width.
+	explicitHookWidth = 0.82
+	// explicitTextBottom: the hook (or the topic) with the subtitles under it stays in the top this share of the frame
+	// (over the face: at hook.zoom 1.3 it is at about 30–60 % of the height); when they do not fit, the hook moves up to
+	// the top line and is made smaller, the subtitles are never pushed lower.
+	explicitTextBottom = 0.38
+	// The soft shadow of the hook: a dark copy of its text under it, blurred and moved down and right.
+	hookShadowColor = "#000000A6" // 65 % black
+	hookShadowBlur  = 6
+	hookShadowShift = 4.0 // px
+)
+
+// ExplicitStyle is the style of reel render: the trainer's (DefaultStyle) with the larger hook and topic of W2.2.
+func ExplicitStyle() Style {
+	style := DefaultStyle()
+	style.Hook.Size = int(math.Round(float64(style.Hook.Size) * explicitHookGrowth))
+	style.Hook.MarginSide = explicitHookSide
+	style.Hook.widthFactor = explicitHookWidth
+
+	return style
+}
+
+// textBlock is the hook or the topic at its place: its words and lines, the selection (scale and center) and the
+// margin of the subtitles shown with it (under its lines).
+type textBlock struct {
+	words     []string
+	lines     [][2]int
+	sel       selection
+	subtitles int
+}
+
+// bottom is the lowest point of the lines of the block, px.
+func (t *textBlock) bottom(style *Style) float64 {
+	return t.sel.center.y + blockHeight(len(t.lines), t.sel.scale, style)/2
+}
+
+// blockHeight is the height of lines of the hook's font at the scale (percent), px.
+func blockHeight(lines, scale int, style *Style) float64 {
+	return float64(lines*style.Hook.Size) * float64(scale) / percentBase
+}
+
+// blockOf places the hook (or the topic) of the lines (the words of their width: with the cursors of the typewriter)
+// shown from start to end over the subtitles: as selectionOf, and when subtitles are shown with it — room for the
+// most lines of them and hook.gap under it within explicitTextBottom — moved up (not over the top line and hook.gap),
+// then made smaller. The subtitles shown with it stand hook.gap under it, not over their own place.
+func blockOf(words []string, lines [][2]int, span ExplicitSpan, subs []ExplicitSubtitle, style *Style) *textBlock {
+	block := &textBlock{words: words, lines: lines, sel: selectionOf(words, lines, style)}
+
+	shown := 0
+
+	for _, s := range subs {
+		if s.Start < span.End && span.Start < s.End && s.End > s.Start {
+			shown = max(shown, lineCount(s.Text))
+		}
+	}
+
+	if shown == 0 || style.hookPosition() == BottomPosition {
+		return block
+	}
+
+	limit := explicitTextBottom*FrameHeight - float64(style.Hook.Gap) -
+		float64(shown*style.Text.Size)*lineHeightFactor
+	scale := block.sel.scale
+	top := block.sel.center.y - blockHeight(len(lines), scale, style)/2
+
+	if top+blockHeight(len(lines), scale, style) > limit {
+		top = max(float64(topbarBottom(style)+style.Hook.Gap), limit-blockHeight(len(lines), scale, style))
+	}
+
+	if top+blockHeight(len(lines), scale, style) > limit {
+		scale = max(int(math.Floor(percentBase*(limit-top)/float64(len(lines)*style.Hook.Size))), 1)
+	}
+
+	block.sel = selectionAt(words, lines, style, scale, top)
+	block.subtitles = max(int(math.Ceil(block.bottom(style)))+style.Hook.Gap, style.Layout.MarginTop)
+
+	return block
+}
+
+// explicitHookBlock is the place of the hook with its lines; nil without them.
+func explicitHookBlock(h *ExplicitHook, subs []ExplicitSubtitle, style *Style) *textBlock {
+	if h == nil || h.End <= h.Start {
+		return nil
+	}
+
+	words, lines := hookLineWords(h.Lines)
+	if len(words) == 0 {
+		return nil
+	}
+
+	width := words
+	if h.Typewriter && !h.Select {
+		// The lines of the typewriter hold two cursors each: the scale fits them too.
+		width = cursorWords(words, lines)
+	}
+
+	block := blockOf(width, lines, ExplicitSpan{Start: h.Start, End: h.End}, subs, style)
+	block.words = words
+
+	return block
+}
+
+// topicBlock is the place of the topic title: its lines as the hook's.
+func topicBlock(t ExplicitTitle, subs []ExplicitSubtitle, style *Style) *textBlock {
+	words, lines := hookLineWords(strings.Split(t.Text, "\n"))
+
+	return blockOf(words, lines, ExplicitSpan{Start: t.Start, End: t.End}, subs, style)
+}
+
+// shadowStyle is the style the soft shadow of the hook is drawn in: the text dark and translucent, no shadow of its
+// own.
+func shadowStyle(style *Style) *Style {
+	shadow := *style
+	shadow.Hook.Color = hookShadowColor
+	shadow.Hook.Shadow = Border{Color: hookShadowColor, Size: 0}
+
+	return &shadow
+}
+
+// shadowTags turn the text of the hook into its soft shadow.
+func shadowTags() string {
+	return fmt.Sprintf(`\1c&H000000&\1a%s\bord0\shad0\blur%d`, assOverrideAlpha(hookShadowColor), hookShadowBlur)
+}
+
+// shifted is the selection moved down and right by the shadow's shift.
+func (sel selection) shifted() selection {
+	out := sel
+	out.start = point{x: sel.start.x + hookShadowShift, y: sel.start.y + hookShadowShift}
+	out.center = point{x: sel.center.x + hookShadowShift, y: sel.center.y + hookShadowShift}
+
+	return out
+}
+
+// stillEvents is a hook or a topic still at the place of the block from start to end, fading in and out over fade
+// ms: its soft shadow, then its text.
+func stillEvents(block *textBlock, start, end float64, fade int, style *Style) string {
+	var text strings.Builder
+
+	for i, line := range block.lines {
+		if i > 0 {
+			text.WriteString(assLineBreak)
+		}
+
+		writeHookWords(&text, block.words, line, [2]int{}, &style.Hook)
+	}
+
+	fade = min(fade, int((end-start)*millisPerSecond)/2)
+	event := func(sel selection, extra string) string {
+		return fmt.Sprintf("Dialogue: %d,%s,%s,%s,,0,0,0,,{\\an5%s%s%s%s}%s\n", hookLayer, formatTime(start),
+			formatTime(end), hookStyleName, placeTags(sel.center, sel.center, 0), scaleTags(float64(sel.scale)),
+			fadTag(fade, fade), extra, text.String())
+	}
+
+	return event(block.sel.shifted(), shadowTags()) + event(block.sel, "")
+}
+
+// topicEvents is the topic title still at its place, as large as the hook, with its shadow.
+func topicEvents(t ExplicitTitle, block *textBlock, style *Style) string {
+	if t.End <= t.Start {
+		return ""
+	}
+
+	return stillEvents(block, t.Start, t.End, style.Section.Fade, style)
+}

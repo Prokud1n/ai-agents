@@ -125,16 +125,23 @@ type selection struct {
 // between the hook's side margins (no smaller than hookMinScale) and the frame's width; libass makes a line as
 // tall as the font size.
 func selectionOf(words []string, lines [][2]int, style *Style) selection {
-	widest := linesWidth(words, lines, style)
 	scale := max(min(fitScaleOf(words, lines, style), fullScaleX), style.hookMinScale())
+	top := float64(style.hookMargin())
+
+	if style.hookPosition() == BottomPosition {
+		top = float64(FrameHeight-style.hookMargin()) - float64(len(lines)*style.Hook.Size)*float64(scale)/percentBase
+	}
+
+	return selectionAt(words, lines, style, scale, top)
+}
+
+// selectionAt is the selection of the hook of the lines at the scale (percent) with its top at top, px.
+func selectionAt(words []string, lines [][2]int, style *Style, scale int, top float64) selection {
+	widest := linesWidth(words, lines, style)
 	share := float64(scale) / percentBase
 	height := float64(len(lines)*style.Hook.Size) * share
 	frame := point{x: widest*share + 2*selectPad, y: height + 2*selectPad}
-
-	center := point{x: FrameWidth / 2, y: float64(style.hookMargin()) + height/2}
-	if style.hookPosition() == BottomPosition {
-		center.y = float64(FrameHeight-style.hookMargin()) - height/2
-	}
+	center := point{x: FrameWidth / 2, y: top + height/2}
 
 	// The right edge of the small frame is the hook's own in its place, so it grows to the left, or further right.
 	right := max(center.x+frame.x/2, FrameWidth-selectRight)
@@ -202,6 +209,25 @@ func selectEvents(words []string, end float64, style *Style) string {
 func selectEventsOf(words []string, lines [][2]int, tm selectTimes, style *Style) string {
 	sel := selectionOf(words, lines, style)
 
+	return selectEventsAt(&selectHook{words: words, lines: lines, sel: sel, tm: tm, frame: true}, style)
+}
+
+// selectHook is a hook of the select animation at its place: the words and the lines, the selection and the times;
+// look is added to the tags of the text (the soft shadow of the explicit path draws it so), frame — the frame and the
+// cursor are drawn too.
+type selectHook struct {
+	words []string
+	lines [][2]int
+	sel   selection
+	tm    selectTimes
+	look  string
+	frame bool
+}
+
+// selectEventsAt are the events of the select animation of the hook.
+func selectEventsAt(h *selectHook, style *Style) string {
+	words, lines, sel, tm := h.words, h.lines, h.sel, h.tm
+
 	var text strings.Builder
 
 	key := hookKey(words)
@@ -235,7 +261,12 @@ func selectEventsOf(words []string, lines [][2]int, tm selectTimes, style *Style
 	var b strings.Builder
 
 	writeAnimated(&b, &sel, &tm, animPart{end: tm.total, fadeOut: tm.fade, place: scaled(float64(sel.scale)),
-		body: "}" + text.String()})
+		look: h.look, body: "}" + text.String()})
+
+	if !h.frame {
+		return b.String()
+	}
+
 	writeAnimated(&b, &sel, &tm, animPart{end: tm.frameEnd, fadeOut: selectFrameFade, place: scaled(percentBase),
 		look: frameLook, body: `\p1}` + framePath(sel.frame) + `{\p0}`})
 	writeAnimated(&b, &sel, &tm, animPart{end: tm.cursorEnd, fadeOut: selectFrameFade, place: cursor, look: cursorLook,

@@ -19,12 +19,15 @@ const (
 	// MinZoom and MaxZoom bound the scale of the picture of a segment and under the hook.
 	MinZoom = 1.0
 	MaxZoom = 1.6
-	// MaxHookLines and MaxHookLineRunes bound the hook: 1..MaxHookLines lines, upper case.
+	// MaxHookLines and MaxHookLineRunes bound the hook: 0..MaxHookLines lines, upper case (none: the hook is the
+	// speech with its subtitles, W2.2).
 	MaxHookLines     = 3
 	MaxHookLineRunes = 28
-	// MaxTextLines and MaxTextLineRunes bound a subtitle and a title ("\n" breaks the line).
+	// MaxTextLines and MaxTextLineRunes bound a subtitle and a title ("\n" breaks the line); a topic title has up to
+	// MaxTopicLines lines.
 	MaxTextLines     = 2
 	MaxTextLineRunes = 32
+	MaxTopicLines    = 3
 	// HookMinDuration and HookMaxDuration: the hook is shown from the start of the main part to the end of its word
 	// opening.hook.until, within these (HookDuration); a title starts after that word and not before HookMinDuration.
 	HookMinDuration = 2.0
@@ -59,11 +62,11 @@ func (e *FieldError) Error() string {
 
 // Validate checks cut.json against transcript.json and returns all the errors found (*FieldError), nil if the cut is
 // valid: the version, the ids, from ≤ to, the segments not overlapping, the length of the reel by words, the hook
-// (required; until — a word of the main part), the texts (lines, lengths, upper case, forbidden and invisible
+// (required; until — a word of the main part; no lines — no animation and no speed lines), the texts (lines, lengths, upper case, forbidden and invisible
 // characters), the enums and the zooms, the subtitles (from and to in the words of their part, a continuous piece of
 // them in the reel order — across joints too —, the teaser ones first, in the reel order and not overlapping within the
 // part), the titles (on the words of the main part, in the reel order, one at a time, after the phrase of the hook and
-// not before HookMinDuration into the main part).
+// not before HookMinDuration into the main part; one topic at most, the first of them).
 func Validate(cut *Cut, t *Transcript) []error {
 	v := validator{cut: cut, t: t}
 
@@ -207,8 +210,19 @@ func (v *validator) checkOpening() {
 }
 
 func (v *validator) checkHook(h *Hook) {
-	if len(h.Lines) == 0 || len(h.Lines) > MaxHookLines {
-		v.failf("opening.hook.lines", "%d lines, want 1–%d", len(h.Lines), MaxHookLines)
+	if len(h.Lines) > MaxHookLines {
+		v.failf("opening.hook.lines", "%d lines, want 0–%d", len(h.Lines), MaxHookLines)
+	}
+
+	// A hook without lines has no coloured text: nothing to animate, no speed lines towards it.
+	if len(h.Lines) == 0 {
+		if h.Animation != NoneHookAnimation {
+			v.failf("opening.hook.animation", "%q with no lines, want %q", h.Animation, NoneHookAnimation)
+		}
+
+		if h.SpeedLines {
+			v.failf("opening.hook.speed_lines", "true with no lines, want false")
+		}
 	}
 
 	for i, line := range h.Lines {
@@ -356,7 +370,7 @@ func (v *validator) checkSubtitle(i int) {
 	s := &v.cut.Subtitles[i]
 	field := indexField("subtitles", i)
 
-	v.checkText(field+".text", s.Text, false)
+	v.checkText(field+".text", s.Text, MaxTextLines, false)
 
 	from, okFrom := v.word(field+".from", s.From)
 	to, okTo := v.word(field+".to", s.To)
@@ -437,13 +451,19 @@ func (v *validator) checkTitle(i int) {
 	title := &v.cut.Titles[i]
 	field := indexField("titles", i)
 
-	v.checkText(field+".text", title.Text, true)
+	lines := MaxTextLines
 
 	switch title.Kind {
+	case TopicTitleKind:
+		lines = MaxTopicLines
+		v.checkTopic(field, i)
 	case SectionTitleKind, ItemTitleKind, CTATitleKind:
 	default:
-		v.failf(field+".kind", "%q is not one of %q, %q, %q", title.Kind, SectionTitleKind, ItemTitleKind, CTATitleKind)
+		v.failf(field+".kind", "%q is not one of %q, %q, %q, %q", title.Kind, TopicTitleKind, SectionTitleKind,
+			ItemTitleKind, CTATitleKind)
 	}
+
+	v.checkText(field+".text", title.Text, lines, true)
 
 	switch title.Place {
 	case DefaultTitlePlace, AboveTitlePlace, BelowTitlePlace:
@@ -463,6 +483,21 @@ func (v *validator) checkTitle(i int) {
 	}
 
 	v.placeTitle(field, i, at, until)
+}
+
+// checkTopic: the topic title is the first of the titles, and there is one at most.
+func (v *validator) checkTopic(field string, i int) {
+	if i > 0 {
+		v.failf(field+".kind", "%q goes first among the titles", TopicTitleKind)
+	}
+
+	for k := range i {
+		if v.cut.Titles[k].Kind == TopicTitleKind {
+			v.failf(field+".kind", "one %q title at most: titles[%d] is one", TopicTitleKind, k)
+
+			return
+		}
+	}
 }
 
 // placeTitle finds the words at and until (len(Words): the end) of a title in the main part and checks it against the
@@ -575,11 +610,11 @@ func (v *validator) checkZoom(field string, zoom float64) {
 	}
 }
 
-// checkText checks a subtitle or a title: 1..MaxTextLines lines of at most MaxTextLineRunes.
-func (v *validator) checkText(field, text string, upper bool) {
+// checkText checks a subtitle or a title: 1..maxLines lines of at most MaxTextLineRunes.
+func (v *validator) checkText(field, text string, maxLines int, upper bool) {
 	lines := strings.Split(text, LineBreak)
-	if len(lines) > MaxTextLines {
-		v.failf(field, "%d lines, want at most %d", len(lines), MaxTextLines)
+	if len(lines) > maxLines {
+		v.failf(field, "%d lines, want at most %d", len(lines), maxLines)
 	}
 
 	for i, line := range lines {
