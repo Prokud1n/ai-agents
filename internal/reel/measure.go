@@ -104,6 +104,8 @@ func (m *Measurer) Measure(ctx context.Context, dir string) (*MeasureResult, err
 	out.Joints = scan.joints(files.timeline.Joints)
 	out.Subtitles = scan.subtitles(files.timeline, files.cut)
 	out.Titles = scan.titles(files.timeline, files.cut)
+	out.TeaserDuration = TeaserDuration(files.timeline)
+	out.SuspectWords = SuspectWords(files.timeline, files.transcript, files.levels)
 
 	path := filepath.Join(dir, MeasureFile)
 	if err := Save(path, out); err != nil {
@@ -111,7 +113,8 @@ func (m *Measurer) Measure(ctx context.Context, dir string) (*MeasureResult, err
 	}
 
 	m.log.InfoContext(ctx, "reel: round measured", "dir", dir, "threshold", threshold,
-		"threshold_source", string(source), "pauses", len(out.Pauses), "joints", len(out.Joints))
+		"threshold_source", string(source), "pauses", len(out.Pauses), "joints", len(out.Joints),
+		"teaser_duration", out.TeaserDuration, "suspect_words", len(out.SuspectWords))
 
 	return &MeasureResult{Path: path, Measure: out, Threshold: threshold, ThresholdSource: source}, nil
 }
@@ -337,4 +340,49 @@ func partKind(p SubtitlePart) PartKind {
 	}
 
 	return MainPartKind
+}
+
+// TeaserDuration is how long the teaser of the timeline is in the reel, seconds: the end of its last part (it starts
+// the reel); 0 without a teaser.
+func TeaserDuration(t *Timeline) float64 {
+	end := 0.0
+
+	for _, p := range t.Parts {
+		if p.Kind == TeaserPartKind {
+			end = max(end, p.ReelEnd)
+		}
+	}
+
+	return roundTo(end, measurePrecision)
+}
+
+// SuspectWords are the words of the timeline (every time they are in the reel, in its order) suspect by the transcript
+// and the levels of the source (MarkSuspects: measured here, so a transcript.json of before W2.3 has them too); none
+// without the transcript.
+func SuspectWords(t *Timeline, transcript *Transcript, levels *Levels) []MeasureSuspectWord {
+	out := []MeasureSuspectWord{}
+	if transcript == nil {
+		return out
+	}
+
+	marked := MarkSuspects(transcript, levels)
+
+	words := make([]TimelineWord, len(t.Words))
+	copy(words, t.Words)
+	sort.SliceStable(words, func(i, j int) bool { return words[i].ReelStart < words[j].ReelStart })
+
+	for _, w := range words {
+		i, ok := marked.WordIndex(w.ID)
+		if !ok || !marked.Words[i].Suspect {
+			continue
+		}
+
+		word := marked.Words[i]
+		out = append(out, MeasureSuspectWord{
+			ID: w.ID, ReelStart: w.ReelStart, ReelEnd: w.ReelEnd, Bursts: word.Bursts,
+			Duration: roundTo(word.End-word.Start, measurePrecision),
+		})
+	}
+
+	return out
 }

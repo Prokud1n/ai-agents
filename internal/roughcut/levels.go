@@ -453,6 +453,8 @@ type cutGrid struct {
 	pieces bool
 	// reelEnd: the piece ends the reel, its end decays as the end of a rough cut (pieceEnd), not a joint (pieceTail).
 	reelEnd bool
+	// tight: the pauses are counted from the loud speech, the quiet endings in them (SpanData.TightPauses).
+	tight bool
 }
 
 func (g *cutGrid) floor(t float64) float64 {
@@ -504,21 +506,39 @@ func (g *cutGrid) quietest(from, to float64, latest bool) float64 {
 }
 
 // pause is the cut of the silence between a kept word prev and the next kept one w, with nothing removed between
-// them: none (ok false) if the silence actually heard is not longer than maxPause. Whisper's edges may lie in the
+// them: none (ok false) if the silence actually heard (with tight: from the loud speech, the quiet endings in it) is
+// not longer than maxPause. Whisper's edges may lie in the
 // silence (a stretched end or an early start): the silence is measured from the sound, inside the words too.
 // The tail of the first phrase ends at the quietest frame tailMin..tailMax after its sound, the next phrase starts so
 // that breathPause of silence is left in all (at least leadMin before its sound).
 func (g *cutGrid) pause(prev, w transcription.Word, maxPause float64) (end, next float64, ok bool) {
 	heardEnd, heardStart, keepEnd, keepStart := g.pauseEdges(prev, w)
 
-	if heardStart-heardEnd <= maxPause {
+	loudEnd, loudStart := heardEnd, heardStart
+	if g.tight {
+		// The pause runs from the loud speech to the loud speech: the quiet endings are a part of it (TightPauses).
+		loudEnd = g.levels.loudEdge(heardEnd, prev.Start+minWordSound, forward)
+		loudStart = g.levels.loudEdge(heardStart, w.End-minWordSound, backward)
+	}
+
+	if loudStart-loudEnd <= maxPause {
 		return 0, 0, false
 	}
 
 	end = max(g.quietest(heardEnd+tailMin, heardEnd+tailMax, true), g.ceil(keepEnd))
-	next = min(g.round(heardStart-(breathPause-(end-heardEnd))), g.floor(heardStart-leadMin), g.floor(keepStart))
+	next = min(g.round(loudStart-(breathPause-(end-loudEnd))), g.floor(heardStart-leadMin), g.floor(keepStart))
 
 	return end, next, next > end
+}
+
+// loudEdge is the edge of the speech at edge (looking out by d) moved back over its quiet ending to the last window
+// above the threshold of speech, not past inner.
+func (s *speechLevels) loudEdge(edge, inner, d float64) float64 {
+	for d*(edge-inner) > gridEpsilon && s.at(edge-d*s.window/2) <= s.threshold {
+		edge -= d * s.window
+	}
+
+	return edge
 }
 
 // pauseEdges are where the sound of prev ends and that of w starts around the pause between them, and how far the cut

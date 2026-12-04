@@ -26,6 +26,11 @@ type SpanData struct {
 	// LastInReel: the piece ends the reel — its last phrase keeps the decay of the end of a rough cut (edgeTail after
 	// its sound, pieceEnd), not the short tail of a joint (pieceTail).
 	LastInReel bool
+	// TightPauses: a pause is counted from the loud speech to the loud speech — the quiet endings around it (kept with
+	// the speech, jointEnding) are a part of it — and compressed so that breathPause is left between the loud speech, or
+	// the endings with tailMin and leadMin when they are longer (W2.3: the teaser of a reel, a pause of 0.3 s between
+	// the loud speech with the endings on both sides of it was heard as 0.4–0.6 s and stretched the teaser).
+	TightPauses bool
 }
 
 // CutSpan is the kept intervals of the piece, on the frame grid, in the order of the source: the start at the sound of
@@ -53,7 +58,7 @@ func CutSpan(d *SpanData) []Interval {
 
 	var grid *cutGrid
 	if levels := newSpeechLevelsWith(d.Levels, d.Speech); levels != nil {
-		grid = &cutGrid{levels: levels, fps: d.FrameRate, pieces: true, reelEnd: d.LastInReel}
+		grid = &cutGrid{levels: levels, fps: d.FrameRate, pieces: true, reelEnd: d.LastInReel, tight: d.TightPauses}
 	}
 
 	duration := max(d.Duration, d.Words[d.To].End)
@@ -178,7 +183,7 @@ func (g *cutGrid) compressSilences(keep []Interval, words []transcription.Word, 
 }
 
 // silenceCut is the cut [end, next) of a silence s heard longer than maxPause (without the quiet endings of the speech
-// on its sides): ok false otherwise.
+// on its sides; with them — from the loud speech — with tight): ok false otherwise.
 func (g *cutGrid) silenceCut(s Interval, maxPause float64) (end, next float64, ok bool) {
 	ending := g.levels.withEnding
 	if g.pieces {
@@ -189,12 +194,18 @@ func (g *cutGrid) silenceCut(s Interval, maxPause float64) (end, next float64, o
 	heardEnd := ending(s.Start, s.End, forward)
 	heardStart := ending(s.End, heardEnd, backward)
 
-	if heardStart-heardEnd <= maxPause {
+	loudEnd, loudStart := heardEnd, heardStart
+	if g.tight {
+		// The silence runs from the loud speech to the loud speech: the endings are a part of the pause.
+		loudEnd, loudStart = s.Start, s.End
+	}
+
+	if loudStart-loudEnd <= maxPause {
 		return 0, 0, false
 	}
 
 	end = g.quietest(heardEnd+tailMin, heardEnd+tailMax, true)
-	next = min(g.round(heardStart-(breathPause-(end-heardEnd))), g.floor(heardStart-leadMin))
+	next = min(g.round(loudStart-(breathPause-(end-loudEnd))), g.floor(heardStart-leadMin))
 
 	return end, next, next > end
 }

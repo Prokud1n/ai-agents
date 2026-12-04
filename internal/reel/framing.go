@@ -44,7 +44,7 @@ func hookZoomOf(parts []TimelinePart, hook *TimelineHook, zoom float64) hookZoom
 }
 
 // framingSpans are the scales of the reel as cut.json decides them: every part at the zoom of its segment (the teaser
-// at 1, in black and white), the time of the hook's scale (hookZoomOf) at opening.hook.zoom — it replaces the zoom of
+// at opening.teaser.zoom, in black and white), the time of the hook's scale (hookZoomOf) at opening.hook.zoom — it replaces the zoom of
 // the part under it. Neighbours of the same look are one span.
 func framingSpans(parts []TimelinePart, hz hookZoom) []ffmpeg.FrameSpan {
 	var spans []ffmpeg.FrameSpan

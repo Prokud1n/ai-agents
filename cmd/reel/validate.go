@@ -23,8 +23,9 @@ type validateOptions struct {
 	dir string
 }
 
-// validateCommand checks cut.json against transcript.json: the errors go to stdout one a line (exit code 1), a valid
-// cut gets a summary.
+// validateCommand checks cut.json against transcript.json: the errors (reel.Validate and the lines too wide for the
+// frame, reel.WidthErrors) go to stdout one a line (exit code 1), a valid cut gets a summary; the warnings
+// (reel.Warnings) go first, «warning: » a line, and never fail it.
 func validateCommand() command {
 	return command{
 		name:    validateName,
@@ -51,7 +52,11 @@ func runValidate(_ context.Context, args []string, out *streams) error {
 	if err != nil {
 		errs = []error{err}
 	} else {
-		errs = reel.Validate(cut, transcript)
+		errs = append(reel.Validate(cut, transcript), reel.WidthErrors(cut)...)
+
+		if err := printWarnings(out.stdout, reel.Warnings(cut, transcript)); err != nil {
+			return err
+		}
 	}
 
 	if len(errs) > 0 {
@@ -96,6 +101,23 @@ func printErrors(w io.Writer, errs []error) error {
 
 	if _, err := io.WriteString(w, b.String()); err != nil {
 		return fmt.Errorf("failed to write errors: %w", err)
+	}
+
+	return nil
+}
+
+// warningPrefix starts a line of a warning of reel validate.
+const warningPrefix = "warning: "
+
+func printWarnings(w io.Writer, warnings []string) error {
+	var b strings.Builder
+
+	for _, warning := range warnings {
+		b.WriteString(warningPrefix + warning + "\n")
+	}
+
+	if _, err := io.WriteString(w, b.String()); err != nil {
+		return fmt.Errorf("failed to write warnings: %w", err)
 	}
 
 	return nil

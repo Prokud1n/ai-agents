@@ -26,13 +26,17 @@ type Transcript struct {
 }
 
 // Word is a word of the source with its id ("w<index>") and the index of the segment its middle is in (NoSegment if
-// none). Times are seconds from the start of the source.
+// none). Times are seconds from the start of the source. Bursts and Suspect are measured on levels.json (MarkSuspects,
+// W2.3): Bursts — the bursts of speech inside the word apart by a silence (only 2 or more: Whisper may have merged a
+// repeat into one word), Suspect — that or the word much longer than its letters say. Neither changes the ids.
 type Word struct {
 	ID      string  `json:"id"`
 	Word    string  `json:"word"`
 	Start   float64 `json:"start"`
 	End     float64 `json:"end"`
 	Segment int     `json:"segment"`
+	Bursts  int     `json:"bursts,omitempty"`
+	Suspect bool    `json:"suspect,omitempty"`
 }
 
 // WordID is the id of the word with the index i.
