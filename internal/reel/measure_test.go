@@ -278,7 +278,8 @@ func TestScanTopicLag(t *testing.T) {
 	cut.Titles = []Title{{Text: topicTitle, Kind: TopicTitleKind, At: idW1, Until: UntilEnd}}
 
 	got := (&soundScan{}).titles(tl, cut)
-	assert.Equal(t, []MeasureTitle{{Index: 0, Lag: 0, Onset: WhisperOnsetSource}}, got)
+	assert.Equal(t, []MeasureTitle{{Index: 0, Lag: 0, Onset: WhisperOnsetSource, Shown: new(1.6)}}, got,
+		"the topic is on the screen 1.6 s")
 
 	cut.Titles[0].Kind = SectionTitleKind
 	got = (&soundScan{}).titles(tl, cut)

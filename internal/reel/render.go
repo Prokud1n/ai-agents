@@ -244,8 +244,8 @@ func planReel(cut *Cut, files *sourceFiles, duration, rate float64) (*reelPlan, 
 	hook := hookTime(cut, files.transcript, layout, rate)
 	// The close-up of the hook keeps its time; its text may end earlier, clear of a subtitle (clearTexts).
 	hz := hookZoomOf(layout.parts, hook, cut.Opening.Hook.Zoom)
-	shown, titles, subs := clearTexts(hook, titleTimes(cut, files.transcript, layout, hook.ReelEnd),
-		subtitleTimes(cut, files.transcript, layout, nil))
+	titlesOf := func(hookEnd float64) []TimelineTitle { return titleTimes(cut, files.transcript, layout, hookEnd) }
+	shown, titles, subs := clearTexts(hook, titlesOf, subtitleTimes(cut, files.transcript, layout, nil))
 
 	plan := &reelPlan{
 		layout:    layout,

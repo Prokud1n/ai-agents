@@ -91,10 +91,12 @@ func underHook(s TimelineSubtitle, hook *TimelineHook) TimelineSubtitle {
 // UnderHookMinOverlap (W2.3 review: such a subtitle stands at its own place, about 455 px, over the lines of the hook
 // for up to 7 frames): the text ends when such a subtitle starts (or starts when it ends) — render shortens its fade
 // to fit, the frame of the select animation and the zoom of the hook keep their time —, timeline.json has the times
-// the texts are shown. Then the subtitles shown with the hook are marked under it (underHook).
+// the texts are shown. The hook is cleared first: the titles are timed by titlesOf from the end it is shown to (a
+// topic started under the hook is shown from there, as measure counts its lag), then the topic is cleared. Then the
+// subtitles shown with the hook are marked under it (underHook).
 func clearTexts(
 	hook *TimelineHook,
-	titles []TimelineTitle,
+	titlesOf func(hookEnd float64) []TimelineTitle,
 	subs []TimelineSubtitle,
 ) (*TimelineHook, []TimelineTitle, []TimelineSubtitle) {
 	shown := hook
@@ -104,6 +106,12 @@ func clearTexts(
 		shown = &cleared
 	}
 
+	hookEnd := 0.0
+	if shown != nil {
+		hookEnd = shown.ReelEnd
+	}
+
+	titles := titlesOf(hookEnd)
 	outTitles := make([]TimelineTitle, 0, len(titles))
 
 	for _, t := range titles {

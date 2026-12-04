@@ -613,7 +613,7 @@ read -rs M0_BOT_TOKEN && export M0_BOT_TOKEN && make m0-check; unset M0_BOT_TOKE
 | `KB_HOST=1 make kb-*`: `connection refused` к `127.0.0.1:5432` | стек не поднят (`make up`) или `POSTGRES_HOST_PORT` отличается от того, с которым поднят стек |
 | `make transcribe`: `"ffmpeg": executable file not found` | установи ffmpeg или используй образ `media` (README, «Транскрипция видео») |
 | Транскрипция режет речь посреди фраз, видео с музыкой | подними `TRANSCRIPTION_SILENCE_NOISE_DB` до `-25` |
-| `reel render`: «brand fonts were not found» | в `SUBTITLES_FONTS_DIR` нет файла шрифта из стиля или имя в стиле не совпадает с тем, что ищет libass (для Medium/ExtraBold — «Manrope Medium», последнее имя в `fc-scan`); вариативный шрифт замени статическим (README, «Субтитры») |
+| `reel render`: «brand fonts were not found» | в `SUBTITLES_FONTS_DIR` нет файла шрифта из стиля или имя в стиле не совпадает с тем, что ищет libass (для Medium/ExtraBold — «Manrope Medium», последнее имя в `fc-scan`); вариативный шрифт замени статическим (README, «Склейка и субтитры») |
 | Apple Silicon: сборка медленная | первый `make up` собирает образ (несколько минут); дальше работает кэш |
 | `m0-check`: шаг 4 FAIL «не первый в поиске» | в базе есть очень похожий документ или сменилась модель эмбеддингов без `make kb-reembed`; подробности — `m0-results/kb.log` |
 | `m0-check`: шаг 6 FAIL «getMe не ok» | неверный `M0_BOT_TOKEN` или `TELEGRAM_API_ID`/`TELEGRAM_API_HASH`; смотри `docker compose --profile telegram logs telegram-bot-api` |

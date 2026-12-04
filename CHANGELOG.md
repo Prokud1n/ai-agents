@@ -678,6 +678,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `reel render` times the topic from the end the hook is actually shown to (after a subtitle shortens it), so render
+  and `reel measure` agree on it; `measure.json` gives the topic title `shown` — its seconds on the screen by
+  `timeline.json` (under 1.5 s the topic flashes by).
+
 - Editor workflow after the live run of 04.12 (W2.4, documents and prompts only): the topic and the coloured hook text
   are preferably 2 lines of at most 20 characters (3 only when it does not fit otherwise); the teaser is 2–3.5 s and a
   close-up (`opening.teaser.zoom` about 1.3), and so is the climax that repeats the teaser or turns the reel; a question
@@ -860,6 +864,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   migrate up/down/up ends with `dirty: false`.
 
 ### Removed
+
+- Dead code after the product editor (W3.2): what `reel` and the service never call. `internal/roughcut` keeps only the
+  cut of the pieces of a reel and the threshold of speech (no rough cut plans, retakes, fillers, workouts, screen notes,
+  transcript remapping; `ROUGHCUT_*` settings are gone); `internal/subtitles` keeps only the explicit texts of
+  `reel render` (no product subtitles, orthography, censoring, phrase grouping, accents, handle and end card);
+  `internal/providers/ffmpeg` loses the separate rough cut render and the jump-cut zoom; `internal/editjob` is gone
+  (the top line check is in `internal/subtitles`). `SUBTITLES_STYLE_FILE` and `assets/subtitles/style*.yaml` are
+  removed: `reel render` always draws the trainer's style (it only warned about the variable before). The search of the
+  trainer's corrections in the knowledge base is removed (they are still saved). The rough cut and product subtitle
+  ffmpeg tests and render benchmarks left CI with the code they checked.
 
 - The product editor (W3.1): the reels are edited by the Claude Code agents (`/reel`) until their workflow comes to
   the product. Removed the media worker (`cmd/media-worker`, `internal/mediaworker`, the compose service

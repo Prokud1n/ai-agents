@@ -244,6 +244,10 @@ func (s *soundScan) titles(t *Timeline, cut *Cut) []MeasureTitle {
 			}
 
 			m.Lag, m.Onset = s.lagFrom(words, wordKey{part: MainPartKind, id: c.At}, title.ReelStart, notBefore)
+
+			if c.Kind == TopicTitleKind {
+				m.Shown = new(roundTo(title.ReelEnd-title.ReelStart, measurePrecision))
+			}
 		}
 
 		out = append(out, m)
