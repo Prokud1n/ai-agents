@@ -643,7 +643,7 @@ func TestWidthErrors(t *testing.T) {
 		{name: "lines of the usual width", cut: func(*Cut) {}},
 		{
 			name:     "a line of the hook",
-			cut:      func(c *Cut) { c.Opening.Hook.Lines = []string{"ХУК", wide} },
+			cut:      func(c *Cut) { c.Opening.Hook.Lines = []string{hookText, wide} },
 			expected: []string{"opening.hook.lines[1]: the line is 1380 px wide at the smallest scale 50 %"},
 		},
 		{

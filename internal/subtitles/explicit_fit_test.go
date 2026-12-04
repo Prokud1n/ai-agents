@@ -107,7 +107,7 @@ func TestFitExplicitLine(t *testing.T) {
 		scale [2]int
 	}{
 		{name: "19 capitals: 84 % of the size", input: fitLineOne, fits: true, scale: [2]int{80, 85}},
-		{name: "a short line: larger than the size", input: "ХУК", fits: true, scale: [2]int{fullScaleX, 1000}},
+		{name: "a short line: larger than the size", input: "СТОП", fits: true, scale: [2]int{fullScaleX, 1000}},
 		{name: "28 of the widest: not even at the smallest scale", input: fitWideLine, scale: [2]int{30, 40}},
 		{name: "lower case is measured as the capitals it is drawn in", input: "три ошибки в планке", fits: true,
 			scale: [2]int{80, 85}},
