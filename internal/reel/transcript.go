@@ -75,24 +75,6 @@ func segmentOf(segments []transcription.Segment, t float64) int {
 	return NoSegment
 }
 
-// Result is the transcript without the ids, for the packages that take a transcription.Result (roughcut, subtitles).
-func (t *Transcript) Result() *transcription.Result {
-	r := &transcription.Result{
-		Language: t.Language,
-		Duration: t.Duration,
-		Text:     t.Text,
-		Segments: append([]transcription.Segment{}, t.Segments...),
-		Words:    make([]transcription.Word, 0, len(t.Words)),
-		Loudness: t.Loudness,
-	}
-
-	for _, w := range t.Words {
-		r.Words = append(r.Words, transcription.Word{Word: w.Word, Start: w.Start, End: w.End})
-	}
-
-	return r
-}
-
 // WordIndex is the index of the word with the id in Words; ok false if there is no such word.
 func (t *Transcript) WordIndex(id string) (int, bool) {
 	digits, found := strings.CutPrefix(id, wordIDPrefix)
@@ -106,16 +88,6 @@ func (t *Transcript) WordIndex(id string) (int, bool) {
 	}
 
 	return i, true
-}
-
-// Index is the dictionary of the word ids to their indexes in Words.
-func (t *Transcript) Index() map[string]int {
-	index := make(map[string]int, len(t.Words))
-	for i, w := range t.Words {
-		index[w.ID] = i
-	}
-
-	return index
 }
 
 // SpanDuration is the length of the speech from the start of the word from to the end of the word to (indexes, from ≤

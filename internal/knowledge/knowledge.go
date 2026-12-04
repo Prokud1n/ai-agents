@@ -79,7 +79,6 @@ type Correction struct {
 	Corrected string
 	Comment   string
 	CreatedAt time.Time
-	Score     float64 // cosine similarity to the query; 0 when found without embeddings
 }
 
 // ReembedResult says what Reembed filled in.

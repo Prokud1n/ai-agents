@@ -231,8 +231,7 @@ func TestHookWidthWithFFmpeg(t *testing.T) {
 
 	ctx := t.Context()
 	runner := ffmpeg.NewRunner(&config.FFmpeg{Timeout: 2 * time.Minute})
-	svc, err := NewService(runner, &config.Subtitles{FontsDir: testFontsDir()}, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	require.NoError(t, err)
+	svc := NewService(runner, &config.Subtitles{FontsDir: testFontsDir()}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 
 	dir := t.TempDir()
 	input, output := filepath.Join(dir, "gray.mp4"), filepath.Join(dir, "hook.mp4")

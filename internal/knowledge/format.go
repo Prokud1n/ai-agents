@@ -34,22 +34,3 @@ func FormatSearchResults(results []SearchResult) string {
 
 	return sb.String()
 }
-
-// FormatCorrections renders corrections as few-shot examples for an agent's prompt.
-func FormatCorrections(corrections []Correction) string {
-	var sb strings.Builder
-
-	for i, c := range corrections {
-		if i > 0 {
-			sb.WriteString("\n\n")
-		}
-
-		fmt.Fprintf(&sb, "Пример %d (%s, %s)\nКак не надо:\n%s\nКак надо:\n%s", i+1, c.Agent, c.TaskKind, c.Original, c.Corrected)
-
-		if c.Comment != "" {
-			fmt.Fprintf(&sb, "\nКомментарий тренера: %s", c.Comment)
-		}
-	}
-
-	return sb.String()
-}

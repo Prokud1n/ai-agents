@@ -79,7 +79,8 @@ func TestRunnerWithFFmpeg(t *testing.T) {
 	generateVideo(ctx, t, r, video, 5)
 
 	audio := filepath.Join(dir, "audio"+AudioExtension)
-	require.NoError(t, r.ExtractAudio(ctx, video, audio))
+	_, err := r.ExtractAudioMeasured(ctx, video, audio)
+	require.NoError(t, err)
 
 	duration, err := r.Duration(ctx, audio)
 	require.NoError(t, err)
@@ -139,7 +140,8 @@ func TestRunnerHostileFileNames(t *testing.T) {
 			require.NoError(t, f.Close())
 
 			out := "-out-" + strconv.Itoa(len(tt.name)) + AudioExtension
-			require.NoError(t, r.ExtractAudio(ctx, tt.input, out))
+			_, err = r.ExtractAudioMeasured(ctx, tt.input, out)
+			require.NoError(t, err)
 
 			duration, err := r.Duration(ctx, out)
 			require.NoError(t, err)
@@ -198,7 +200,7 @@ func TestRunnerErrors(t *testing.T) {
 				defer cancel()
 			}
 
-			err := tt.runner.ExtractAudio(callCtx, tt.input, filepath.Join(dir, tt.name+AudioExtension))
+			_, err := tt.runner.ExtractAudioMeasured(callCtx, tt.input, filepath.Join(dir, tt.name+AudioExtension))
 
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tt.expected)

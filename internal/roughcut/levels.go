@@ -40,8 +40,7 @@ const (
 	tailMin = 0.06
 	tailMax = 0.10
 	leadMin = 0.04
-	// edgeLead and edgeTail are kept before the first and after the last sound of the reel.
-	edgeLead = 0.1
+	// edgeTail is kept after the last sound of the reel.
 	edgeTail = 0.15
 	// The threshold of speech: speechShareOfRange of the way from the noise floor (the 10th percentile of the windows)
 	// to the loud speech (the 95th), at least minSpeechAboveFloor above the floor. Breaths and room noise stay under
@@ -60,12 +59,9 @@ const (
 	digitalFloor    = -90.0
 	minAudibleShare = 0.2
 	minFloorDepth   = 30.0
-	// longPause is the pause counted in the decisions log: the references have about one above 0.4 s per reel.
-	longPause = 0.3
 	// silentLevel: a window of digital silence (-inf dBFS).
 	silentLevel = -120.0
 	gridEpsilon = 1e-6
-	levelTenths = 10
 )
 
 // speechLevels is the sound level of the source on the transcript's timeline, with the threshold of speech.
@@ -155,31 +151,8 @@ func HasLevelContrast(floor, loud float64) bool {
 	return loud-floor >= minLevelContrast
 }
 
-// soundLevelsOf are the levels of the sound for the decisions log; nil without levels.
-func soundLevelsOf(l *ffmpeg.Levels) *SoundLevels {
-	floor, loud, ok := levelStats(l)
-	if !ok {
-		return nil
-	}
-
-	return &SoundLevels{
-		NoiseFloor: roundLevel(floor), Speech: roundLevel(loud), Threshold: roundLevel(speechThreshold(floor, loud)),
-		Used: loud-floor >= minLevelContrast,
-	}
-}
-
-// roundLevel keeps tenths of a dB.
-func roundLevel(db float64) float64 {
-	return math.Round(db*levelTenths) / levelTenths
-}
-
-// newSpeechLevels prepares the levels for the cut; nil without levels or when the sound has no contrast between
-// speech and silence.
-func newSpeechLevels(l *ffmpeg.Levels) *speechLevels {
-	return newSpeechLevelsWith(l, SpeechOptions{})
-}
-
-// newSpeechLevelsWith is newSpeechLevels with the threshold of speech tuned by o.
+// newSpeechLevelsWith prepares the levels for the cut with the threshold of speech tuned by o; nil without levels or
+// when the sound has no contrast between speech and silence.
 func newSpeechLevelsWith(l *ffmpeg.Levels, o SpeechOptions) *speechLevels {
 	floor, loud, ok := levelStats(l)
 	if !ok || loud-floor < minLevelContrast {
@@ -207,15 +180,6 @@ func (s *speechLevels) around(t float64) float64 {
 	return max(s.at(t-s.window/2), s.at(t+s.window/2))
 }
 
-// speechEnd is where the sound of a word ending at from (by Whisper) really ends: the end of the last window above the
-// threshold that follows it without a hole longer than speechHole, at most limit. Whisper also stretches words into
-// the silence after them: when nothing is heard at or after from, the silence inside the word is cut off too — the end
-// is after the last window above the silence level, not before inner (from when the word must not be shortened), and
-// at most maxQuietEnding after the last window of speech inside the word (silentEdge).
-func (s *speechLevels) speechEnd(from, inner, limit float64) float64 {
-	return s.heardEdge(from, inner, limit, forward, maxQuietEnding)
-}
-
 // speechStart is where the sound of a word starting at to (by Whisper) really starts: the start of the first window
 // above the threshold before it without a hole longer than speechHole, at least limit. When nothing is heard at or
 // before to (Whisper started the word early, in the silence), the start is at the first window above the silence level
@@ -225,7 +189,7 @@ func (s *speechLevels) speechStart(to, inner, limit float64) float64 {
 	return s.heardEdge(to, inner, limit, backward, maxQuietEnding)
 }
 
-// cutSpeechEnd and cutSpeechStart are speechEnd and speechStart at a joint around removed words (cutGrid.around): a
+// cutSpeechEnd and cutSpeechStart are the heard edges of a word (heardEdge) at a joint around removed words (cutGrid.around): a
 // long quiet stretch inside the word is cut off right at its speech — the tail and the lead of the joint are added
 // after it, and a removed piece leaves no pause of its own to hide the room in.
 func (s *speechLevels) cutSpeechEnd(from, inner, limit float64) float64 {
@@ -271,7 +235,7 @@ func (s *speechLevels) jointEdge(edge, inner, limit, d float64) float64 {
 	return d * max(d*heard, d*s.jointEnding(speech, limit, d))
 }
 
-// heardEdge is speechEnd (d forward) or speechStart (d backward) of a word edge: times are mirrored by d, so «later»
+// heardEdge is the end (d forward) or speechStart (d backward) of the sound of a word edge: times are mirrored by d, so «later»
 // is d*t > d*u for both. quietKeep is passed to silentEdge.
 func (s *speechLevels) heardEdge(edge, inner, limit, d, quietKeep float64) float64 {
 	return s.heardEdgeWith(edge, inner, limit, d, quietKeep, false)
@@ -439,7 +403,7 @@ func innerStart(w transcription.Word) float64 {
 	return min(w.End-minWordSound, w.Start+wordInnerReach)
 }
 
-// wordMiddle: the subtitles keep a word whose middle is in the reel (RemapTranscript), so a cut never passes it.
+// wordMiddle is the middle of a word: a cut around removed words never passes it unless the silence is long (around).
 func wordMiddle(w transcription.Word) float64 {
 	return (w.Start + w.End) / 2
 }
@@ -448,9 +412,6 @@ func wordMiddle(w transcription.Word) float64 {
 type cutGrid struct {
 	levels *speechLevels
 	fps    float64
-	// pieces: the edges of the kept speech are joints of a reel (CutSpan), not the edges of a rough cut (pieceLead,
-	// pieceTail).
-	pieces bool
 	// reelEnd: the piece ends the reel, its end decays as the end of a rough cut (pieceEnd), not a joint (pieceTail).
 	reelEnd bool
 	// tight: the pauses are counted from the loud speech, the quiet endings in them (SpanData.TightPauses).
@@ -542,28 +503,18 @@ func (s *speechLevels) loudEdge(edge, inner, d float64) float64 {
 }
 
 // pauseEdges are where the sound of prev ends and that of w starts around the pause between them, and how far the cut
-// may go into them: not past their middles (the subtitles keep a word by its middle), the edges looked for
-// wordInnerReach inside the words. In the pieces of a reel the layout gives a word to the nearest kept interval, so
-// the edges are looked for down to minWordSound of the words (Whisper stretches a word over a whole pause) and out to
-// the other word, right at the speech and its ending (cutSpeechEnd, cutSpeechStart).
+// may go into them. In the pieces of a reel the layout gives a word to the nearest kept interval, so the edges are
+// looked for down to minWordSound of the words (Whisper stretches a word over a whole pause) and out to the other
+// word, right at the speech and its ending (cutSpeechEnd, cutSpeechStart).
 func (g *cutGrid) pauseEdges(prev, w transcription.Word) (heardEnd, heardStart, keepEnd, keepStart float64) {
 	prevEnd, nextStart := prev.End, w.Start
 
-	if g.pieces {
-		// Whisper's edges are off both ways: the speech is followed to the other word, not to the middle between them.
-		// The quiet ending after a closure is the word's (jointEnding, W2.2), as at the edges of the piece.
-		heardEnd = g.levels.jointSpeechEnd(prevEnd, prev.Start+minWordSound,
-			min(prevEnd+speechReach, max(nextStart, prevEnd)))
-		heardStart = g.levels.jointSpeechStart(nextStart, w.End-minWordSound, max(nextStart-speechReach, heardEnd))
+	// Whisper's edges are off both ways: the speech is followed to the other word, not to the middle between them.
+	// The quiet ending after a closure is the word's (jointEnding, W2.2), as at the edges of the piece.
+	heardEnd = g.levels.jointSpeechEnd(prevEnd, prev.Start+minWordSound, min(prevEnd+speechReach, max(nextStart, prevEnd)))
+	heardStart = g.levels.jointSpeechStart(nextStart, w.End-minWordSound, max(nextStart-speechReach, heardEnd))
 
-		return heardEnd, heardStart, prev.Start, w.End
-	}
-
-	middle := (prevEnd + nextStart) / 2
-	heardEnd = g.levels.speechEnd(prevEnd, innerEnd(prev), min(prevEnd+speechReach, middle))
-	heardStart = g.levels.speechStart(nextStart, innerStart(w), max(nextStart-speechReach, middle))
-
-	return heardEnd, heardStart, wordMiddle(prev), wordMiddle(w)
+	return heardEnd, heardStart, prev.Start, w.End
 }
 
 // around is the cut between a kept word prev and the next kept one w when the words removed between them span
@@ -575,8 +526,7 @@ func (g *cutGrid) pauseEdges(prev, w transcription.Word) (heardEnd, heardStart, 
 // Before and after a long removed piece Whisper often stretches the kept words far into its silence (an end late by a
 // second, a start early by half of one): their middles and wordInnerReach then leave that silence in the reel (T3.22:
 // a hole of 1.3 s at the joint of a cut retake). When more than MaxPause of silence would be heard, the edges are
-// looked for down to minWordSound of each word and the cut may pass its middle in the silence (trimSilentEdges keeps
-// the word in the subtitles).
+// looked for down to minWordSound of each word and the cut may pass its middle in the silence.
 //
 // The removed words end where their sound ends (removedBorder), not where Whisper says (T3.30): a removed word whose
 // sound starts before its time leaves no piece of itself in the tail, one whose sound goes on after its end none at
@@ -690,13 +640,6 @@ func (s *speechLevels) removedBorder(edge, limit, d float64) float64 {
 	return quietestAt
 }
 
-// lead is the start of the reel before a word starting at start, not before from (a removed word or the source start).
-func (g *cutGrid) lead(start, from float64) float64 {
-	heard := g.levels.speechStart(start, start, max(start-speechReach, from))
-
-	return max(g.floor(heard-edgeLead), from, 0)
-}
-
 // pieceLead is the start of a piece of a reel (CutSpan) before its first word w, not before from (the border of the
 // removed word before it, the source start), as the next word at a joint around removed words: at the quietest frame
 // padBefore..leadMin before the sound of the word, found inside the word too (Whisper started it early, in the silence
@@ -735,88 +678,4 @@ func (g *cutGrid) pieceEnd(prev transcription.Word, to float64) float64 {
 	heard := g.levels.cutSpeechEnd(prev.End, prev.Start+minWordSound, min(prev.End+speechReach, to))
 
 	return min(max(g.ceil(heard+edgeTail), heard), to)
-}
-
-// tail is the end of the reel after a word ending at end, not after to (a removed word or the source end).
-func (g *cutGrid) tail(end, to float64) float64 {
-	heard := g.levels.speechEnd(end, end, min(end+speechReach, to))
-
-	return max(min(g.ceil(heard+edgeTail), to), end)
-}
-
-// trimSilentEdges is src with the kept words a cut by the sound passed in the middle (around: Whisper stretched them
-// far into the silence of a removed piece) trimmed to their kept piece, so the subtitles keep them (RemapTranscript
-// keeps a word by its middle). Only an edge whose cut part is silent (no window above the threshold of speech) is
-// trimmed: a word cut through its sound stays cut. src itself without levels.
-func trimSilentEdges(src *transcription.Result, keep []Interval, levels *speechLevels) *transcription.Result {
-	if levels == nil || len(keep) == 0 {
-		return src
-	}
-
-	out := *src
-	out.Words = make([]transcription.Word, 0, len(src.Words))
-
-	for _, w := range src.Words {
-		out.Words = append(out.Words, levels.trimmedWord(w, keep))
-	}
-
-	return &out
-}
-
-// trimmedWord is w with its silent end (or start) cut off by keep moved to the edge of its kept piece, when at least
-// minWordSound of it is kept; w itself otherwise.
-func (s *speechLevels) trimmedWord(w transcription.Word, keep []Interval) transcription.Word {
-	if _, ok := findInterval(keep, wordMiddle(w)); ok {
-		return w
-	}
-
-	out := w
-
-	if k, ok := findInterval(keep, w.Start); ok && keep[k].End-w.Start >= minWordSound && !s.heardIn(keep[k].End, w.End) {
-		out.End = keep[k].End
-
-		return out
-	}
-
-	k, ok := findInterval(keep, w.End-gridEpsilon)
-	if ok && w.End-keep[k].Start >= minWordSound && !s.heardIn(w.Start, keep[k].Start) {
-		out.Start = keep[k].Start
-	}
-
-	return out
-}
-
-// heardIn: a whole window within [from, to] is above the threshold of speech.
-func (s *speechLevels) heardIn(from, to float64) bool {
-	for t := math.Ceil(from/s.window-gridEpsilon) * s.window; t+s.window <= to+gridEpsilon; t += s.window {
-		if s.at(t+s.window/2) > s.threshold {
-			return true
-		}
-	}
-
-	return false
-}
-
-// longPauses counts the silences longer than longPause inside the reel (not at its very start and end): the
-// windows of the kept intervals below the threshold, one after another across the joints.
-func (s *speechLevels) longPauses(keep []Interval) int {
-	count, silence, heard := 0, 0.0, false
-
-	for _, iv := range keep {
-		for t := iv.Start; t < iv.End; t += s.window {
-			if s.at(t) > s.threshold {
-				if heard && silence > longPause {
-					count++
-				}
-
-				silence, heard = 0, true
-
-				continue
-			}
-
-			silence += min(s.window, iv.End-t)
-		}
-	}
-
-	return count
 }

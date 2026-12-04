@@ -35,7 +35,7 @@ make kb-ingest KB_PATH=./kb/brand KB_KIND=brand         # база знаний 
 make transcribe ARGS="-in video.mp4"                    # нужен ffmpeg и OPENAI_API_KEY
 make reel ARGS="transcribe -in edits/x/src.mov -out edits/x"   # инструменты Монтажёра W1 (help — список команд)
 make reel ARGS="measure -dir edits/x/v1"                        # measure.json; так же retranscribe, frames [-at T,…]
-FFMPEG_TESTS_REQUIRED=1 go test -run TestBurnSubtitlesWithFFmpeg ./internal/subtitles/  # рендер субтитров
+FFMPEG_TESTS_REQUIRED=1 go test -run TestHookWidthWithFFmpeg ./internal/subtitles/  # ширина хука в libass
 ```
 
 - `make lint`/`make fmt` идут через `scripts/golangci-lint.sh` (запиненная версия), а не через глобальный бинарь.
@@ -177,9 +177,24 @@ start-хуке, чтобы их не ограничивал `APP_START_TIMEOUT`.
 «Правки» под старым видео-черновиком — тот же текст, решение по нему уходит в «Продакшн»
 (`Notifier.productionTopicID`). Задачи `editor` (оставшиеся в очереди) — маршрут `teamchat.EditorRoute`:
 `PermanentError` с тем же текстом, без модели (`internal.TestTaskRoutes`). После деплоя W3.1 — `/onboard`. Таблицы задач и `task_versions.media_key` в БД остались (миграции не трогаются),
-`pilot` считает и старые задачи `editor`. `internal/editjob` — только `CheckTopbar`/`CheckHandle` (их зовут
-`internal/reel` и `internal/subtitles`; перенос — W3.2). `internal/roughcut`, `internal/subtitles`,
-`internal/providers/ffmpeg` — библиотеки `reel render`; код, нужный только удалённому конвейеру, вычищается в W3.2.
+`pilot` считает и старые задачи `editor`. `internal/roughcut`, `internal/subtitles`, `internal/providers/ffmpeg` —
+библиотеки `reel render`.
+
+W3.2 (мёртвый код после W3.1): удалено всё, что не вызывается из живых корней (`main.go`, `cmd/agent-run`, `cmd/kb`,
+`cmd/transcribe`, `cmd/reel`, `cmd/migrate`) реальными вызовами — регистрация в fx или приведение к интерфейсу не
+считается. `roughcut` — только `CutSpan` (`buildIntervals` с `cutGrid` всегда в режиме кусков рилс, `snapToFrames`),
+порог речи (`LevelStats`, `SpeechThreshold`, `SpeechOptions`, `HeardSpeech`, `JointEnding`, `Onsets`) и частота кадров
+(`framerate.go`); без `Plan`/`BuildPlan*`, дублей, правок, тренировок, заметок, `RemapTranscript`, `config.RoughCut`.
+`subtitles` — только explicit-путь (`BurnExplicit`): без `BurnSubtitles`/`CreateSubtitles`, орфографии, цензуры,
+группировки фраз, акцентов, заметок, ника и карточки; `Style` без YAML (`style.yaml` и `SUBTITLES_STYLE_FILE` удалены,
+у полей стиля только то, что читает explicit-путь; `DefaultStyle` по-прежнему строится от `PhraseStyle`);
+`CheckTopbar` перенесён сюда из удалённого `internal/editjob` (`CheckHandle` удалён). `providers/ffmpeg` — без
+`RenderSegments`, `ExtractAudio` (есть `ExtractAudioMeasured`) и `Cut.Zoom` (зум у стыков продукта; зум рилс —
+`Cut.Framing`). Оставлены намеренно: `gateway.SendMedia` и видео-черновики в `tasks` (`media_key`, `DeferredError`,
+`Service.Wake`) — для переноса монтажа в бот; `ideas.ListForPlan`/`MarkPlanned` — для `/plan`; S3-провайдер;
+`pgtest`/`redistest`/`s3test`; `subtitles.SelectFrameGone` (его зовёт `reel.TestRenderWithFFmpeg`). Чтение поправок
+тренера (`knowledge.FindSimilarCorrections`, `FormatCorrections`) удалено, сохранение (`SaveCorrection`) и `Reembed`
+остались.
 S3 (`providers/s3`, RustFS в compose, проверка в `/readyz`) остался, хотя приложение им сейчас не пользуется.
 
 ### Workflow Монтажёра: команды и агенты (W1.4)
@@ -228,7 +243,7 @@ transcript.json сразу → luma; существующий transcript.json н
 `framing.go`) — решений о содержании нет: `Validate` (ошибки — `InvalidCutError`, код 1) → probe (`roughcut.TargetFrameRate`)
 → куски в порядке рилс (тизер первым) режет `roughcut.CutSpan` (тот же `buildIntervals` с `cutGrid`, что у склейки, но
 `pieces` и порог `reel.SpeechOptions`, W1.6: начало — `pieceLead`, хвост — `pieceTail`, паузы > `reel.PauseLimit` 0,3 с —
-`cutGrid.pause` и `compressSilences`; без контраста — поля 0,12/0,18; `SnapToFrames`); куски подряд по исходнику (`B.from` = `A.to`+1) —
+`cutGrid.pause` и `compressSilences`; без контраста — поля 0,12/0,18; `snapToFrames`); куски подряд по исходнику (`B.from` = `A.to`+1) —
 один `CutSpan` и делятся в середине паузы между ними (`splitRun`) → parts/joints (`teaser`/`cut`/`pause`)/words по
 кадровой сетке; у слова ещё `heard` — начало звука (`roughcut.Onsets.Start` = `speechStart` не раньше конца прошлого
 слова и начала части; без контраста — Whisper), `timeline.words` — по Whisper. Субтитр: от звука первого слова (в своей
@@ -236,12 +251,11 @@ part) до звука следующего, если пауза ≤ 0,5 с, ин
 за тизер; под хуком со строками — в своё время под ними (`under_hook: below`, W2.2); хук — с начала основной части
 на `HookDuration` (конец на сетке); заголовок — от звука `at` до конца `until`/рилс, начало под хуком → конец хука.
 Рендер — `subtitles.BurnExplicit` (`ExplicitDocument`: стиль тренера `DefaultStyle` — с W2.2 `ExplicitStyle`,
-`SUBTITLES_STYLE_FILE` игнорируется с warn; тексты как есть — без `fixOrthography`/`censor`/
-группировки, экранирование `escapeText`, `\q2`; субтитры `Main` с `\fscx` для длинной строки, `\fad` — каждой при
+тексты как есть, экранирование `escapeText`, `\q2`; субтитры `Main` с `\fscx` для длинной строки, `\fad` — каждой при
 `subtitle_reveal: words`, иначе после зазора; заголовок — `Section`, `\an8` в `titlePlaceOf`: above — низ на
 `section.margin + size`, верх не выше низа верхней строки + `hook.gap`, не влез — одновременные субтитры опускаются
 (`MarginV`, зазор стиля); below — под фактическим числом строк одновременных субтитров + `hook.gap`; хук —
-`selectEventsOf` со сдвигом `selectTimes.offset` или статично в конечной позиции анимации; `topbarEvents`, невалидный
+`selectEventsAt` со сдвигом `selectTimes.offset` или статично в конечной позиции анимации; `topbarEvents`, невалидный
 текст — warn) поверх `ffmpeg.Cut` с `Framing` (`FrameSpan`: масштаб части 1,0–1,6, на время хука — `hook.zoom` вместо
 него, смена масштаба в конце хука переносится на стык ближе `reel.HookZoomSnap` 0,3 с, иначе при другом зуме — warn
 «посреди фразы»; окно — `zoomWindow`; масштабы округляются до 0,05 — своя копия crop+scale на каждый, `overlay` с
@@ -253,8 +267,7 @@ part) до звука следующего, если пауза ≤ 0,5 с, ин
 `reel.TestRenderWithFFmpeg` (синтетика: порядок частей по яркости, ч/б тизер, зум, текст в верхней трети, −15 ± 0,5,
 кадры = длина, субтитр под хуком), `TestBuildLayout*`, `TestSubtitleTimes`, `TestUnderHook`, `TestHookZoomOf`,
 `subtitles.TestExplicitTitlePlaces`/`TestExplicitEscaping`, `ffmpeg.TestFramingGraph`, `roughcut.TestCutSpan`/`TestOnsets`.
-- Анимации reel render (W1.5) — механика, решений нет; только в explicit-пути (`BurnExplicit`, продуктовый
-  `BurnSubtitles` не меняется). `subtitles.ExplicitHook.Typewriter` (`explicit_anim.go`: `typewriterSteps` — событие на
+- Анимации reel render (W1.5) — механика, решений нет; только в explicit-пути (`BurnExplicit`). `subtitles.ExplicitHook.Typewriter` (`explicit_anim.go`: `typewriterSteps` — событие на
   букву, всё набрано за min(`typewriterTyping` 1,2 с, 60 % хука), потом курсор мигает по 0,4 с, последнее событие —
   `\fad` выхода, шаг мигания, после которого осталось бы меньше `hook.fade`, тянется до конца хука; `typedText` — в
   каждой строке все буквы и два «|»: скрытый в начале (центровка) и курсор после набранного, ненабранное —
@@ -312,7 +325,7 @@ part) до звука следующего, если пауза ≤ 0,5 с, ин
   на стыке — 21,9, пик любого слова — не ниже 15,5 dB под ней; под порогом 34 из 36 вдохов, у порога склейки — 7);
   нулевые опции — порог склейки, продукт не меняется. `speechLevels.ending` — порог склейки: окна над ним сразу за
   речью — её тихое окончание (`withEnding`, ≤ `maxQuietEnding` 0,15 с) в `heardEdge`/`silentEdge`; у склейки `ending` =
-  `threshold`, ничего не меняется. `cutGrid.pieces` (только `CutSpan`): `pieceLead` — тихий кадр за
+  `threshold`, ничего не меняется. `cutGrid` (`CutSpan`): `pieceLead` — тихий кадр за
   `PadBefore`…`leadMin` до звука первого слова (`cutSpeechStart` до `minWordSound` внутри слова, не раньше
   `removedBorder`) — вдох под порогом дальше `PadBefore` от звука не входит; `pieceEnd` — у части, за которой в рилс идёт
   другая (и у куска до конца исходника, например тизера с конца), `pieceTail`: tailMin…tailMax после звука последнего
@@ -342,7 +355,7 @@ part) до звука следующего, если пауза ≤ 0,5 с, ин
   `subtitle_reveal` пусто = `phrase` (`SubtitleReveal.ByWords`); `cut.md` и `testdata/plank` (субтитр под хуком,
   хук без строк с темой — `TestValidateExample`) — в паре с validate. Субтитры под хуком — в своё время
   (`underHook` → `BelowUnderHook`, `shifted`/`hidden` и `MinShiftedShown` удалены; measure — лаг как у любого
-  субтитра). explicit-путь (`subtitles.ExplicitStyle`: продуктовый `DefaultStyle`/`style.yaml` не меняются): хук и тема
+  субтитра). explicit-путь (`subtitles.ExplicitStyle` поверх `DefaultStyle`): хук и тема
   ×1,25 (`explicitHookGrowth`, кегль 153), поля 54 px (строка ≤ 90 % ширины), ширина строки — сумма advances Fira ExtraBold
   без поправки (`hookTextWidth`; W2.3 убрал `widthFactor` 0,82 W2.2 — калибровка по уже ужатой строке); мягкая тень — тёмная
   размытая копия текста (`shadowTags`: 65 %, `\blur6`, сдвиг 4 px) перед ним у still/select/typewriter.
@@ -359,10 +372,10 @@ part) до звука следующего, если пауза ≤ 0,5 с, ин
   (Framing: масштабы > 1 по 0,05, окно — самого частого); luma — `source.json`, а при кусках с зумом — замер
   `MeanLuma` с окном зума (общий `measureLuma` с `transcribe`), ошибка — `source.json` без окна или пресет −0,3 EV/30 %;
   исходник шире 9:16 (pad) — тень как задана. `ffmpeg.cutPictureGraph`: у Framing тень `ZoomTop` — по его спанам с
-  масштабом > 1 (`spansEnable`; продуктовый `Cut.Zoom` не меняется). Строка «Цвет кадра» (`gradeNote`, с долей зума и
+  масштабом > 1 (`spansEnable`). Строка «Цвет кадра» (`gradeNote`, с долей зума и
   верх/низ кусков без зума и с зумом) — в лог render; 153/130/96 → оценка 79/120/95 (эталон 78/124/94). Стыки: `roughcut.JointEnding` — тихое окончание над `ending` после смычки ≤ `JointEndingHole` 60 мс до
   `MaxJointEnding` 0,3 с (без смычки — как раньше, ≤ 0,15 с) в `pieceTail`/`pieceLead` (`jointEdge`: и от последнего
-  окна речи внутри слова), в паузах внутри куска (`pauseEdges` при `pieces`, `silenceCut`) и в measure
+  окна речи внутри слова), в паузах внутри куска (`pauseEdges`, `silenceCut`) и в measure
   (`withoutEndings`); не дальше `removedBorder` вырезанного слова. Проверка — `TestValidate` (пустой хук, topic),
   `TestUnderHook`, `subtitles.TestExplicitHookBlock` (хук 1–3 строки × субтитр 1–2), `TestExplicitHookBlockAlone`,
   `TestExplicitTopic`, `TestExplicitStyle`, `TestSpeedLinesGeometry` (не на лице), `TestRevealVisibility`,
@@ -376,7 +389,7 @@ part) до звука следующего, если пауза ≤ 0,5 с, ин
   1,004–1,007); 0,82 W2.2 снято со строки, уже ужатой до 82 %: render считал, что строка влезает, libass молча переносил
   её в третью строку; масштаб подбирается с запасом `explicitWidthMargin` 1,01 (`HookStyle.fitMargin` в `fitScaleOf`,
   в продукте 0 — без запаса; так же `ExplicitLineFit.Scale/Fits`); `\q2` во всех событиях текста хука и
-  темы (`stillEvents`, select — через `selectHook.look` `noWrap` в explicit-пути, продуктовый `selectEvents` не меняется,
+  темы (`stillEvents`, select — через `selectHook.look` `noWrap` в explicit-пути,
   typewriter — как был). `subtitles.FitExplicitLine` (`ExplicitLineFit`: ширина в полный размер, место 90 %, наименьший
   масштаб `hookMinScale` 50 %; у typewriter — с двумя курсорами, как `cursorWords`) → `reel.WidthErrors` (`fit.go`): строка шире места даже при наименьшем масштабе —
   `*FieldError` на `opening.hook.lines[i]`/`titles[i].text` (только `kind: topic`); `reel validate` — ошибка (код 1),

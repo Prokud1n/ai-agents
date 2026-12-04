@@ -43,9 +43,6 @@ func TestNewTranscript(t *testing.T) {
 	assert.InDelta(t, 6.0, got.Duration, 1e-9)
 	assert.Equal(t, src.Text, got.Text)
 	assert.Same(t, loudness, got.Loudness)
-
-	assert.Equal(t, src, got.Result(), "the result without the ids is the source")
-	assert.Equal(t, map[string]int{w0: 0, "w1": 1, w2: 2, w3: 3}, got.Index())
 }
 
 func TestNewTranscriptEmpty(t *testing.T) {

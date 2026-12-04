@@ -154,8 +154,8 @@ jobs:
           FFMPEG_TESTS_REQUIRED: "1"
         run: |
           go test -count=1 -v -run 'TestRunner|TestChildEnv|TestMediaInfoHDR' ./internal/providers/ffmpeg/
-          go test -count=1 -v -run 'TestRender' ./internal/roughcut/
-          go test -count=1 -v -run 'TestBurnSubtitlesWithFFmpeg|TestBurnReferenceStyleWithFFmpeg|TestBurnTrainerStyleWithFFmpeg|TestHookWidthWithFFmpeg' ./internal/subtitles/
+          go test -count=1 -v -run 'TestHookWidthWithFFmpeg|TestCheckTopbar' ./internal/subtitles/
+          go test -count=1 -v -run 'TestClearTexts|TestScanTopicLag' ./internal/reel/
           go test -count=1 -v -run TestPrepareWithFFmpeg ./internal/reel/
           go test -count=1 -v -run 'TestMeasureWithFFmpeg|TestFrames.*WithFFmpeg' ./internal/reel/
           go test -count=1 -v -run 'TestRenderWithFFmpeg|TestRenderAnimationsWithFFmpeg|TestRenderGradeWithFFmpeg|TestFramingGraph' ./internal/reel/ ./internal/providers/ffmpeg/
@@ -434,54 +434,15 @@ jobs:
           docker run --rm -e FFMPEG_TESTS_REQUIRED=1 -v "$PWD/ffmpeg.test:/app/ffmpeg.test:ro" \
             --entrypoint /app/ffmpeg.test ai-agents-media:ci -test.v -test.count=1 -test.run 'TestRunner'
 
-      # The rough cut render against the ffmpeg of the image: a synthetic clip with tone "words", a broken-off
-      # take, a filler and long pauses (duration as planned, no silence longer than 0.4 s), and a variable
-      # frame rate clip with delayed audio (sound and picture of every word within a frame of the transcript).
-      - name: Run rough cut tests inside the media image
-        run: |
-          CGO_ENABLED=0 go test -c -o roughcut.test ./internal/roughcut
-          docker run --rm -e FFMPEG_TESTS_REQUIRED=1 -v "$PWD/roughcut.test:/app/roughcut.test:ro" \
-            --entrypoint /app/roughcut.test ai-agents-media:ci -test.v -test.count=1 -test.run 'TestRender'
-
-      # Subtitle rendering against the ffmpeg/libass of the image and the fonts in /app/fonts (SUBTITLES_FONTS_DIR):
-      # 1080x1920 output, H.264 + AAC, text outside the Instagram zones, no font fallback; the hook title (T3.15b); the
-      # reference style (T3.17): the word on its white plate, a callout, the handle and the end card, checked by pixels;
-      # the trainer's style (T3.20, the default): the hook growing from its selection frame, the section heading, the
-      # subtitles and the top line at the places measured on her reel; the width of the hook of reel render as libass
-      # draws it against its estimate (W2.3, the numbers in the log).
+      # The width of the hook of reel render as libass draws it against its estimate (W2.3, the numbers in the log),
+      # against the ffmpeg/libass of the image and the fonts in /app/fonts (SUBTITLES_FONTS_DIR).
       - name: Run subtitle render tests inside the media image
         run: |
           CGO_ENABLED=0 go test -c -o subtitles.test ./internal/subtitles
           docker run --rm -e FFMPEG_TESTS_REQUIRED=1 -v "$PWD/subtitles.test:/app/subtitles.test:ro" \
             --entrypoint /app/subtitles.test ai-agents-media:ci -test.v -test.count=1 \
-            -test.run 'TestBurnSubtitlesWithFFmpeg|TestBurnHookWithFFmpeg|TestBurnReferenceStyleWithFFmpeg|TestBurnTrainerStyleWithFFmpeg|TestHookWidthWithFFmpeg' \
-            | tee render.txt
-          for test in TestBurnSubtitlesWithFFmpeg TestBurnHookWithFFmpeg TestBurnReferenceStyleWithFFmpeg \
-            TestBurnTrainerStyleWithFFmpeg TestHookWidthWithFFmpeg; do
-            grep -q -- "--- PASS: $test " render.txt || { echo "::error::$test did not pass"; exit 1; }
-          done
-
-      # Render speed of a draft (T3.11): a vertical 4K 60 fps 10-bit HEVC HLG source with grain, rough cut into several
-      # fragments with subtitles in one pass, on 2 CPUs as the VPS has. The log line "render speed" is the measurement.
-      - name: Measure the render speed inside the media image (2 CPUs)
-        run: |
-          docker run --rm --cpus=2 -e FFMPEG_TESTS_REQUIRED=1 -e RENDER_BENCH=1 \
-            -v "$PWD/subtitles.test:/app/subtitles.test:ro" --entrypoint /app/subtitles.test ai-agents-media:ci \
-            -test.v -test.count=1 -test.timeout=40m -test.run 'TestRenderSpeed' | tee bench.txt
-          for test in TestRenderSpeed TestRenderSpeedLongSource TestRenderSpeedMemoryHDR; do
-            grep -q -- "--- PASS: $test " bench.txt || { echo "::error::$test did not pass"; exit 1; }
-          done
-          grep -E 'render speed|workout estimate' bench.txt | sed 's/^ *//' >> "$GITHUB_STEP_SUMMARY"
-
-      # The colour and the zoom of T3.25 against the render of T3.15: a vertical 4K30 H.264 SDR source (an iPhone) on
-      # 2 CPUs, rendered both ways; the brightness measurement of the source is timed too.
-      - name: Measure the grade's render speed inside the media image (2 CPUs)
-        run: |
-          docker run --rm --cpus=2 -e FFMPEG_TESTS_REQUIRED=1 -e RENDER_BENCH=1 \
-            -v "$PWD/ffmpeg.test:/app/ffmpeg.test:ro" --entrypoint /app/ffmpeg.test ai-agents-media:ci \
-            -test.v -test.count=1 -test.timeout=30m -test.run 'TestRenderSpeedGrade' | tee grade-bench.txt
-          grep -q -- "--- PASS: TestRenderSpeedGrade " grade-bench.txt || { echo "::error::TestRenderSpeedGrade did not pass"; exit 1; }
-          grep -E 'render speed' grade-bench.txt | sed 's/^ *//' >> "$GITHUB_STEP_SUMMARY"
+            -test.run 'TestHookWidthWithFFmpeg' | tee render.txt
+          grep -q -- "--- PASS: TestHookWidthWithFFmpeg " render.txt || { echo "::error::TestHookWidthWithFFmpeg did not pass"; exit 1; }
 
       - name: Extract audio from a generated clip
         # Without OPENAI_API_KEY transcribe stops before the audio is prepared: the key error comes first.

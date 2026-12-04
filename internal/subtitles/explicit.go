@@ -12,7 +12,7 @@ import (
 
 // Explicit texts (reel render, W1.2): the editor agent decides every line of the reel and the words it shows, the
 // times come from the words. The document takes them as they are: no orthography, censoring, grouping into phrases or
-// hiding — none of the heuristics of buildDocument. The look and the places are the trainer's style (DefaultStyle).
+// hiding. The look and the places are the trainer's style (DefaultStyle).
 
 // explicitJoin: a subtitle that starts within this of the end of the one before it follows it without a fade.
 const explicitJoin = 0.02
@@ -40,7 +40,7 @@ type ExplicitData struct {
 	Titles []ExplicitTitle
 	// Hook is the hook title; nil — none.
 	Hook *ExplicitHook
-	// TopbarLeft and TopbarRight are the texts of the top line (editjob.CheckTopbar); empty — nothing on that side.
+	// TopbarLeft and TopbarRight are the texts of the top line (CheckTopbar); empty — nothing on that side.
 	TopbarLeft  string
 	TopbarRight string
 	// Camera is the time of the interface of a camera over the picture (the teaser, cameraEvents); nil — none.

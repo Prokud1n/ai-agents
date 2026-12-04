@@ -61,12 +61,10 @@ func TestFramingInCutGraph(t *testing.T) {
 	tests := []struct {
 		name    string
 		framing []FrameSpan
-		zoom    *Zoom
 	}{
 		{name: "too close", framing: []FrameSpan{{Start: 0, End: 1, Zoom: 1.7}}},
 		{name: "empty span", framing: []FrameSpan{{Start: 1, End: 1, Zoom: 1}}},
 		{name: "overlapping", framing: []FrameSpan{{Start: 0, End: 2, Zoom: 1}, {Start: 1, End: 3, Zoom: 1}}},
-		{name: "with a jump-cut zoom", framing: []FrameSpan{{Start: 0, End: 1, Zoom: 1}}, zoom: &Zoom{Factor: 1.2}},
 	}
 
 	for _, tt := range tests {
@@ -74,7 +72,7 @@ func TestFramingInCutGraph(t *testing.T) {
 			t.Parallel()
 
 			bad := *cut
-			bad.Framing, bad.Zoom = tt.framing, tt.zoom
+			bad.Framing = tt.framing
 
 			_, err := cutPictureGraph(&bad, 1080, 1920)
 			require.ErrorIs(t, err, ErrInvalidFraming)

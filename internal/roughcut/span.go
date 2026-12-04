@@ -47,30 +47,26 @@ func CutSpan(d *SpanData) []Interval {
 		return nil
 	}
 
-	removed := make([]CutReason, len(d.Words))
+	removed := make([]bool, len(d.Words))
 	for i := range removed {
-		if i < d.From || i > d.To {
-			removed[i] = EditCutReason
-		}
+		removed[i] = i < d.From || i > d.To
 	}
 
 	settings := effectiveSettings(Settings{MaxPause: d.MaxPause, PadBefore: defaultPadBefore, PadAfter: defaultPadAfter})
 
 	var grid *cutGrid
 	if levels := newSpeechLevelsWith(d.Levels, d.Speech); levels != nil {
-		grid = &cutGrid{levels: levels, fps: d.FrameRate, pieces: true, reelEnd: d.LastInReel, tight: d.TightPauses}
+		grid = &cutGrid{levels: levels, fps: d.FrameRate, reelEnd: d.LastInReel, tight: d.TightPauses}
 	}
 
 	duration := max(d.Duration, d.Words[d.To].End)
-	keep, _ := buildIntervals(d.Words, removed, duration, settings, grid)
+	keep := buildIntervals(d.Words, removed, duration, settings, grid)
 
 	if grid != nil {
 		keep = grid.compressSilences(keep, d.Words[d.From:d.To+1], settings.MaxPause)
 	}
 
-	plan := Plan{Keep: keep, SourceDuration: duration}
-
-	return SnapToFrames(&plan, d.FrameRate).Keep
+	return snapToFrames(keep, duration, d.FrameRate)
 }
 
 // The bursts over the threshold of speech that are not speech (reel render and reel measure count them alike,
@@ -185,11 +181,8 @@ func (g *cutGrid) compressSilences(keep []Interval, words []transcription.Word, 
 // silenceCut is the cut [end, next) of a silence s heard longer than maxPause (without the quiet endings of the speech
 // on its sides; with them — from the loud speech — with tight): ok false otherwise.
 func (g *cutGrid) silenceCut(s Interval, maxPause float64) (end, next float64, ok bool) {
-	ending := g.levels.withEnding
-	if g.pieces {
-		// The quiet ending after a closure stays with the speech inside a piece of a reel too (jointEnding, W2.2).
-		ending = g.levels.jointEnding
-	}
+	// The quiet ending after a closure stays with the speech inside a piece of a reel too (jointEnding, W2.2).
+	ending := g.levels.jointEnding
 
 	heardEnd := ending(s.Start, s.End, forward)
 	heardStart := ending(s.End, heardEnd, backward)

@@ -576,6 +576,10 @@ func TestClearTexts(t *testing.T) {
 		underHook UnderHook
 	}{
 		{
+			name: "a topic started under the hook starts at the end it is shown to",
+			sub:  TimelineSubtitle{ReelStart: 3.8, ReelEnd: 4.1}, hook: [2]float64{2, 3.8}, topic: [2]float64{3.8, 6},
+		},
+		{
 			name: "0.2 s with the hook: the hook ends when it starts", sub: TimelineSubtitle{ReelStart: 3.8, ReelEnd: 4.1},
 			hook: [2]float64{2, 3.8}, topic: [2]float64{4.2, 6},
 		},
@@ -597,7 +601,17 @@ func TestClearTexts(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			shown, titles, subs := clearTexts(hook, []TimelineTitle{topic}, []TimelineSubtitle{tt.sub})
+			// The topic's word is heard under the hook (at 3): titleTimes starts it at the end of the hook shown.
+			titlesOf := func(hookEnd float64) []TimelineTitle {
+				underHook := topic
+				if tt.topic[0] < topic.ReelStart {
+					underHook.ReelStart = max(3, hookEnd)
+				}
+
+				return []TimelineTitle{underHook}
+			}
+
+			shown, titles, subs := clearTexts(hook, titlesOf, []TimelineSubtitle{tt.sub})
 
 			assert.InDelta(t, tt.hook[0], shown.ReelStart, 1e-9)
 			assert.InDelta(t, tt.hook[1], shown.ReelEnd, 1e-9)
@@ -610,6 +624,8 @@ func TestClearTexts(t *testing.T) {
 
 	// A hook without lines draws nothing: its time stays.
 	bare := &TimelineHook{ReelStart: 2, ReelEnd: 4}
-	shown, _, _ := clearTexts(bare, nil, []TimelineSubtitle{{ReelStart: 3.8, ReelEnd: 5}})
+	shown, titles, _ := clearTexts(bare, func(float64) []TimelineTitle { return nil },
+		[]TimelineSubtitle{{ReelStart: 3.8, ReelEnd: 5}})
+	assert.Empty(t, titles)
 	assert.InDelta(t, 4, shown.ReelEnd, 1e-9)
 }

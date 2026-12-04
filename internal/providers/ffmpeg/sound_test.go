@@ -6,7 +6,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -131,18 +130,6 @@ func TestNoiseFloorFor(t *testing.T) {
 			assert.InDelta(t, tt.expected, NoiseFloorFor(tt.input), 1e-9)
 		})
 	}
-}
-
-// TestSegmentsFilterSound: the joined sound is processed once, after concat.
-func TestSegmentsFilterSound(t *testing.T) {
-	t.Parallel()
-
-	opts := RenderOptions{Denoise: &Denoise{NoiseFloor: -50}, Loudness: &LoudnessTarget{Integrated: -14, TruePeak: -2, Range: 11}}
-	got := segmentsFilter([]Segment{{Start: 1, End: 2}, {Start: 3, End: 4}}, opts)
-
-	assert.Contains(t, got, "concat=n=2:v=1:a=1[v][j];[j]apad=pad_dur=0.025,highpass=f=80,afftdn=nr=10:nf=-50.0,"+
-		"atrim=start=0.025,asetpts=PTS-STARTPTS,loudnorm=I=-14.0:TP=-2.0:LRA=11.0,aresample=48000[a]")
-	assert.Equal(t, 1, strings.Count(got, "afftdn="), "one noise reduction for the whole reel")
 }
 
 // speechLike is a voice-like sound of the given amplitude for aevalsrc: a 150 Hz voice with harmonics in syllables

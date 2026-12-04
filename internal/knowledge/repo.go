@@ -287,59 +287,6 @@ func (r *repo) InsertCorrection(
 	return c, nil
 }
 
-// FindSimilarCorrections is an exact search: the (agent, task_kind) index narrows the rows, distances
-// are computed for all of them. The agent is required; an empty taskKind matches any.
-func (r *repo) FindSimilarCorrections(
-	ctx context.Context,
-	vector, model string,
-	filter *FindSimilarCorrectionsData,
-	limit int,
-) ([]Correction, error) {
-	const query = `
-		SELECT id, agent, task_kind, original, corrected, comment, created_at, 1 - (embedding <=> $1::text::vector)
-		FROM kb_corrections
-		WHERE embedding IS NOT NULL
-		  AND embedding_model = $2
-		  AND agent = $3
-		  AND ($4 = '' OR task_kind = $4)
-		ORDER BY embedding <=> $1::text::vector, id
-		LIMIT $5`
-
-	return r.queryCorrections(ctx, query, vector, model, filter.Agent, filter.TaskKind, limit)
-}
-
-// FindRecentCorrections is the fallback when the query cannot be embedded.
-func (r *repo) FindRecentCorrections(ctx context.Context, filter *FindSimilarCorrectionsData, limit int) ([]Correction, error) {
-	const query = `
-		SELECT id, agent, task_kind, original, corrected, comment, created_at, 0::float8
-		FROM kb_corrections
-		WHERE agent = $1
-		  AND ($2 = '' OR task_kind = $2)
-		ORDER BY created_at DESC, id DESC
-		LIMIT $3`
-
-	return r.queryCorrections(ctx, query, filter.Agent, filter.TaskKind, limit)
-}
-
-func (r *repo) queryCorrections(ctx context.Context, query string, args ...any) ([]Correction, error) {
-	rows, err := r.db.GetReadConnection().Query(ctx, query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("failed to query corrections: %w", err)
-	}
-
-	corrections, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Correction, error) {
-		var c Correction
-		err := row.Scan(&c.ID, &c.Agent, &c.TaskKind, &c.Original, &c.Corrected, &c.Comment, &c.CreatedAt, &c.Score)
-
-		return c, err
-	})
-	if err != nil {
-		return nil, fmt.Errorf("failed to read corrections: %w", err)
-	}
-
-	return corrections, nil
-}
-
 // PendingCorrections returns corrections without a vector of the model, after afterID, oldest first.
 func (r *repo) PendingCorrections(ctx context.Context, model string, afterID int64, limit int) ([]pendingEmbedding, error) {
 	const query = `

@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -293,21 +292,6 @@ func TestFormatSearchResults(t *testing.T) {
 	}
 }
 
-func TestFormatCorrections(t *testing.T) {
-	t.Parallel()
-
-	got := FormatCorrections([]Correction{
-		{Agent: testAgent, TaskKind: reelsScriptTask, Original: "Худеем к лету!", Corrected: "Двигаемся с удовольствием", Comment: "без диетной культуры"},
-		{Agent: testAgent, TaskKind: "carousel", Original: "a", Corrected: "b", CreatedAt: time.Now()},
-	})
-
-	expected := "Пример 1 (copywriter, reels-script)\nКак не надо:\nХудеем к лету!\nКак надо:\nДвигаемся с удовольствием\n" +
-		"Комментарий тренера: без диетной культуры\n\n" +
-		"Пример 2 (copywriter, carousel)\nКак не надо:\na\nКак надо:\nb"
-
-	assert.Equal(t, expected, got)
-}
-
 // Validation happens before the repository and the embedder are touched, so nil dependencies are safe.
 func TestServiceValidation(t *testing.T) {
 	t.Parallel()
@@ -333,10 +317,6 @@ func TestServiceValidation(t *testing.T) {
 		}},
 		{name: "correction without agent", call: func() error {
 			_, err := svc.SaveCorrection(ctx, &SaveCorrectionData{TaskKind: "x", Original: "a", Corrected: "b"})
-			return err
-		}},
-		{name: "corrections without agent", call: func() error {
-			_, err := svc.FindSimilarCorrections(ctx, FindSimilarCorrectionsData{Query: "сладкое", TaskKind: "post"})
 			return err
 		}},
 		{name: "delete without source", call: func() error {

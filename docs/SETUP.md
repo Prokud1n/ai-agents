@@ -177,7 +177,6 @@ cp .env.dist .env
 | `TRANSCRIPTION_SILENCE_MIN_DURATION` | нет | `500ms` | минимальная длина паузы | нет |
 | `FFMPEG_TIMEOUT` | нет | `10m` | лимит одного запуска ffmpeg/ffprobe (рендер склейки — один запуск; рендер субтитров на 3-минутный ролик — несколько минут) | нет |
 | `SUBTITLES_FONTS_DIR` | нет | закомментирована (`assets/fonts`) | папка со шрифтами субтитров (`reel render`, `measure`, `frames`); в образе `media` — `/app/fonts`, поэтому в `.env` её не задаём | нет |
-| `SUBTITLES_STYLE_FILE` | нет | пусто | YAML-стиль субтитров под брендбук (`base: trainer\|words\|phrase` — от какого встроенного стиля берутся пропущенные поля; без `base` — от фразового, так что старые файлы не меняют вид); пусто — встроенный стиль тренера (`assets/subtitles/style.yaml`: фразы мелким белым, персиковые хук с анимацией и разделы, верхняя строка); стиль референсов (по одному слову на белой плашке, ник и карточка) — `assets/subtitles/style-words.yaml`, в образе `media` — `/app/subtitles-style-words.yaml`; прежний фразовый стиль (строки с акцентами и виньеткой) — `assets/subtitles/style-phrase.yaml`, в образе — `/app/subtitles-style-phrase.yaml` | нет |
 | `EMBEDDINGS_MODEL` | нет | `text-embedding-3-small` | вектор должен быть 1536-мерным; после смены — `make kb-reembed` | нет |
 | `EMBEDDINGS_BATCH_SIZE` | нет | `100` | фрагментов в одном запросе (не больше 2048) | нет |
 | `EMBEDDINGS_MAX_RETRIES` | нет | `4` | повторы при 429/5xx | нет |
@@ -614,7 +613,7 @@ read -rs M0_BOT_TOKEN && export M0_BOT_TOKEN && make m0-check; unset M0_BOT_TOKE
 | `KB_HOST=1 make kb-*`: `connection refused` к `127.0.0.1:5432` | стек не поднят (`make up`) или `POSTGRES_HOST_PORT` отличается от того, с которым поднят стек |
 | `make transcribe`: `"ffmpeg": executable file not found` | установи ffmpeg или используй образ `media` (README, «Транскрипция видео») |
 | Транскрипция режет речь посреди фраз, видео с музыкой | подними `TRANSCRIPTION_SILENCE_NOISE_DB` до `-25` |
-| `reel render`: «brand fonts were not found» | в `SUBTITLES_FONTS_DIR` нет файла шрифта из стиля или имя в стиле не совпадает с тем, что ищет libass (для Medium/ExtraBold — «Manrope Medium», последнее имя в `fc-scan`); вариативный шрифт замени статическим (README, «Субтитры») |
+| `reel render`: «brand fonts were not found» | в `SUBTITLES_FONTS_DIR` нет файла шрифта из стиля или имя в стиле не совпадает с тем, что ищет libass (для Medium/ExtraBold — «Manrope Medium», последнее имя в `fc-scan`); вариативный шрифт замени статическим (README, «Склейка и субтитры») |
 | Apple Silicon: сборка медленная | первый `make up` собирает образ (несколько минут); дальше работает кэш |
 | `m0-check`: шаг 4 FAIL «не первый в поиске» | в базе есть очень похожий документ или сменилась модель эмбеддингов без `make kb-reembed`; подробности — `m0-results/kb.log` |
 | `m0-check`: шаг 6 FAIL «getMe не ok» | неверный `M0_BOT_TOKEN` или `TELEGRAM_API_ID`/`TELEGRAM_API_HASH`; смотри `docker compose --profile telegram logs telegram-bot-api` |

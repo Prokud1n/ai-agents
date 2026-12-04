@@ -24,12 +24,11 @@ const (
 	framingStepLabel   = "fo"
 )
 
-// ErrInvalidFraming: the spans of Cut.Framing are out of order or overlap, one is empty, its zoom is outside 1..1.6,
-// or the cut has a jump-cut Zoom too (the two would crop the frame twice).
+// ErrInvalidFraming: the spans of Cut.Framing are out of order or overlap, one is empty or its zoom is outside 1..1.6.
 var ErrInvalidFraming = errors.New("framing spans must be in order, not overlapping, with the zoom within 1..1.6")
 
 // FrameSpan is a span of the reel [Start, End), seconds, shown at Zoom (1: the whole frame; 1.3: the middle 1/1.3 of
-// it, the fixed point as Zoom's — the middle across, zoomAnchorY down), in black and white with Gray.
+// it, the fixed point the middle across, zoomAnchorY down), in black and white with Gray.
 type FrameSpan struct {
 	Start float64
 	End   float64
@@ -55,7 +54,7 @@ func validateFraming(spans []FrameSpan) error {
 // framingZoomGraph continues the chain of the fitted frame (width×height) with the scales of the spans: the frame is
 // split into the plain copy and one copy per scale used (cropped to its window — zoomWindow — and scaled back), and
 // each scaled copy is laid over the frames of its spans (overlay with enable), one after another. Empty when every
-// span is at 1. Only the 1080×1920 frame is cropped, as zoomGraph does.
+// span is at 1. Only the 1080×1920 frame is cropped.
 func framingZoomGraph(spans []FrameSpan, rate Rational, width, height int) string {
 	zooms := framingZooms(spans)
 	if len(zooms) == 0 {

@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/Prokud1n/ai-agents/internal/config"
-	"github.com/Prokud1n/ai-agents/internal/editjob"
 	"github.com/Prokud1n/ai-agents/internal/providers/ffmpeg"
 	"github.com/Prokud1n/ai-agents/internal/roughcut"
 	"github.com/Prokud1n/ai-agents/internal/subtitles"
@@ -63,19 +62,11 @@ type Renderer struct {
 	media  sourceProber
 	burner explicitBurner
 	topbar *config.Reel
-	// styleFile is SUBTITLES_STYLE_FILE: render draws the trainer's style whatever it says (a warning).
-	styleFile string
-	log       *slog.Logger
+	log    *slog.Logger
 }
 
-func NewRenderer(
-	media sourceProber,
-	burner explicitBurner,
-	topbar *config.Reel,
-	subs *config.Subtitles,
-	log *slog.Logger,
-) *Renderer {
-	return &Renderer{media: media, burner: burner, topbar: topbar, styleFile: subs.StyleFile, log: log}
+func NewRenderer(media sourceProber, burner explicitBurner, topbar *config.Reel, log *slog.Logger) *Renderer {
+	return &Renderer{media: media, burner: burner, topbar: topbar, log: log}
 }
 
 // sourceFiles are the files of the source directory a render reads; luma is of source.json (nil — none there).
@@ -253,8 +244,8 @@ func planReel(cut *Cut, files *sourceFiles, duration, rate float64) (*reelPlan, 
 	hook := hookTime(cut, files.transcript, layout, rate)
 	// The close-up of the hook keeps its time; its text may end earlier, clear of a subtitle (clearTexts).
 	hz := hookZoomOf(layout.parts, hook, cut.Opening.Hook.Zoom)
-	shown, titles, subs := clearTexts(hook, titleTimes(cut, files.transcript, layout, hook.ReelEnd),
-		subtitleTimes(cut, files.transcript, layout, nil))
+	titlesOf := func(hookEnd float64) []TimelineTitle { return titleTimes(cut, files.transcript, layout, hookEnd) }
+	shown, titles, subs := clearTexts(hook, titlesOf, subtitleTimes(cut, files.transcript, layout, nil))
 
 	plan := &reelPlan{
 		layout:    layout,
@@ -424,13 +415,8 @@ func (r *Renderer) warn(ctx context.Context, cut *Cut, p *reelPlan) {
 	r.warnConfig(ctx)
 }
 
-// warnConfig logs a top line that is not drawn and the style file render does not read.
+// warnConfig logs a top line that is not drawn.
 func (r *Renderer) warnConfig(ctx context.Context) {
-	if r.styleFile != "" {
-		r.log.WarnContext(ctx, "reel: SUBTITLES_STYLE_FILE is ignored, render draws the trainer's style",
-			"file", r.styleFile)
-	}
-
 	if !subtitles.DefaultStyle().Topbar.Enabled {
 		r.log.WarnContext(ctx, "reel: the style has no top line")
 
@@ -442,7 +428,7 @@ func (r *Renderer) warnConfig(ctx context.Context) {
 		{name: "REELS_TOPBAR_LEFT", text: r.topbar.TopbarLeft},
 		{name: "REELS_TOPBAR_RIGHT", text: r.topbar.TopbarRight},
 	} {
-		if err := editjob.CheckTopbar(side.text); err != nil {
+		if err := subtitles.CheckTopbar(side.text); err != nil {
 			r.log.WarnContext(ctx, "reel: a text of the top line is invalid and not drawn", "variable", side.name,
 				"error", err)
 		}

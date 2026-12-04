@@ -19,9 +19,6 @@ const (
 	losslessCodec = "ffv1" // keeps 10 bits and the HLG tags in Matroska
 )
 
-// renderBenchEnv turns the render speed measurement on (as in internal/subtitles).
-const renderBenchEnv = "RENDER_BENCH"
-
 // testGrade is the default of the worker for a flat bright source (MEDIA_WORKER_GRADE_EXPOSURE -0.3, _GRADE_TOP 30,
 // the warmth of T3.28).
 var testGrade = &Grade{Exposure: -0.3, Warmth: 2, Top: 0.3}
@@ -118,8 +115,8 @@ func TestBurnGraphGrade(t *testing.T) {
 		Cut: &Cut{
 			Segments: []Segment{{Start: 1, End: 3}, {Start: 4, End: 6}, {Start: 7, End: 9}},
 			Options:  RenderOptions{Fade: 0.01, FrameRate: Rational{Num: 30, Den: 1}},
-			Zoom:     &Zoom{Factor: 1.3, MinSegment: 1.2, Every: 2, Must: []float64{2}},
 			Grade:    testGrade,
+			Framing:  []FrameSpan{{Start: 0, End: 2, Zoom: 1}, {Start: 2, End: 6, Zoom: 1.3}},
 		},
 	}
 
@@ -127,7 +124,7 @@ func TestBurnGraphGrade(t *testing.T) {
 	require.NoError(t, err)
 
 	order := []string{
-		"concat=n=3", "[cut]scale=1080:1920", "zscale=t=linear", "split=2[zn][zs]", "[zn][zz]overlay=x=0:y=0:enable=",
+		"concat=n=3", "[cut]scale=1080:1920", "zscale=t=linear", "split=2[fb][fc0]", "[fb][fz0]overlay=x=0:y=0:enable=",
 		"lutyuv=", "[graded][gtop]overlay=x=0:y=0", "setsar=1[base]", "[base][shade]overlay=", "ass=filename=",
 	}
 
@@ -479,91 +476,4 @@ func redBlue(ctx context.Context, t *testing.T, r *Runner, path string) (red, bl
 	n := float64(len(pixels) / 3)
 
 	return float64(sumR) / n, float64(sumB) / n
-}
-
-// TestRenderSpeedGrade (RENDER_BENCH=1, in the media image on 2 CPUs): a vertical 4K30 H.264 SDR source as an iPhone
-// records it, rough cut into a dozen fragments, rendered as before T3.25 (a 9 % zoom at every joint) and with its
-// defaults (30 % at every second joint and on a section, the grade with the shadow of the top); the brightness of
-// the source is measured as the worker measures it. The log line "render speed" is the measurement.
-func TestRenderSpeedGrade(t *testing.T) {
-	if os.Getenv(renderBenchEnv) == "" {
-		t.Skip("set " + renderBenchEnv + "=1 to measure the render speed")
-	}
-
-	requireFFmpeg(t)
-
-	const (
-		duration  = 30
-		fragments = 12
-		rounds    = 2
-		// maxSlowdown of the defaults of T3.25 against the render of T3.15: the criterion is about 10 %.
-		maxSlowdown = 1.15
-	)
-
-	ctx := t.Context()
-	r := newTestRunner(20 * time.Minute)
-	dir := t.TempDir()
-	src := filepath.Join(dir, "phone.mp4")
-
-	started := time.Now()
-	_, err := r.run(ctx, r.ffmpegPath, concat(commonArgs(),
-		lavfiInput("testsrc2=size=2160x3840:rate=30:duration="+strconv.Itoa(duration)+",noise=alls=8:allf=t"),
-		lavfiInput("sine=frequency=440:sample_rate=48000:duration="+strconv.Itoa(duration)),
-		[]string{
-			videoCodecFlag, videoCodec, "-preset", "ultrafast", "-crf", "23", "-g", "30", pixFmtFlag, videoPixFmt,
-			audioCodecFlag, renderACodec, shortestFlag, src,
-		}), nil)
-	require.NoError(t, err)
-	t.Logf("bench source: 4K30 H.264, %d s, made in %.1f s", duration, time.Since(started).Seconds())
-
-	segments := make([]Segment, 0, fragments)
-	for i := range fragments {
-		start := float64(i) * duration / fragments
-		segments = append(segments, Segment{Start: start, End: start + 1.9})
-	}
-
-	opts := RenderOptions{Fade: 0.01, FrameRate: Rational{Num: 30, Den: 1}}
-	before := &Cut{Segments: segments, Options: opts, Zoom: &Zoom{Factor: 1.09, MinSegment: 1.2}}
-	// After T3.30: the zoomed pieces have a shadow of their own — two overlays with enable.
-	after := &Cut{
-		Segments: segments, Options: opts,
-		Grade: &Grade{Exposure: testGrade.Exposure, Warmth: testGrade.Warmth, Top: testGrade.Top, ZoomTop: new(0.6)},
-		Zoom:  &Zoom{Factor: 1.3, MinSegment: 1.2, Every: 2, Must: []float64{5.7, 15.2}},
-	}
-
-	started = time.Now()
-	luma, err := r.MeanLuma(ctx, src, []float64{1, 6, 11, 16, 21, 26}, false, 1.3)
-	require.NoError(t, err)
-	require.NotNil(t, luma.Zoomed, "the zoom window measured in the same pass")
-	t.Logf("render speed: the brightness of the 4K source (6 key frames, with the zoom window) measured in %.2f s: "+
-		"mean luma %.1f, zoomed %.1f; zoomed share of the reel %.2f", time.Since(started).Seconds(), luma.Mean,
-		luma.Zoomed.Mean, after.ZoomShare())
-
-	best := map[string]float64{}
-
-	for round := range rounds {
-		for _, c := range []struct {
-			name string
-			cut  *Cut
-		}{{name: "before", cut: before}, {name: "after", cut: after}} {
-			out := filepath.Join(dir, c.name+strconv.Itoa(round))
-			require.NoError(t, os.MkdirAll(out, 0o700))
-
-			started := time.Now()
-			burnTestReel(ctx, t, r, out, src, c.cut)
-			seconds := time.Since(started).Seconds()
-
-			if b, ok := best[c.name]; !ok || seconds < b {
-				best[c.name] = seconds
-			}
-
-			t.Logf("render speed: %s, round %d: %.1f s", c.name, round+1, seconds)
-		}
-	}
-
-	changed, joints := after.ZoomChanges()
-	ratio := best["after"] / best["before"]
-	t.Logf("render speed: T3.25 defaults (grade + zoom 30 %%, %d of %d joints) %.1f s against T3.15 (zoom 9 %% at "+
-		"every joint) %.1f s: %+.1f %%", changed, joints, best["after"], best["before"], (ratio-1)*100)
-	assert.Less(t, ratio, maxSlowdown)
 }

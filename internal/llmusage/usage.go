@@ -27,11 +27,6 @@ type SummaryRow struct {
 	UnpricedCalls int64
 }
 
-// CostUSD formats the cost in dollars.
-func (r *SummaryRow) CostUSD() string {
-	return FormatUSD(r.CostNano)
-}
-
 // Summary is the usage since a moment: rows by agent and model, ordered by agent then model, and the total.
 type Summary struct {
 	Since time.Time

@@ -344,7 +344,7 @@ func TestCompressSilencesQuietWord(t *testing.T) {
 				[3]float64{1.25, 1.5, tt.quiet}, [3]float64{2.2, 2.6, cleanSpeech}), SpeechOptions{BelowLoud: reelBelow})
 			require.NotNil(t, levels)
 
-			grid := &cutGrid{levels: levels, fps: testFPS, pieces: true}
+			grid := &cutGrid{levels: levels, fps: testFPS}
 			words := []transcription.Word{word("раз", 1.0, 1.2), word("два", 1.2, 1.5), word("три", 2.2, 2.6)}
 
 			tt.check(t, grid.compressSilences([]Interval{{Start: 0.9, End: 2.7}}, words, 0.3))
@@ -386,7 +386,7 @@ func TestCompressSilencesBursts(t *testing.T) {
 				SpeechOptions{BelowLoud: reelBelow})
 			require.NotNil(t, levels)
 
-			grid := &cutGrid{levels: levels, fps: testFPS, pieces: true}
+			grid := &cutGrid{levels: levels, fps: testFPS}
 			words := []transcription.Word{word("раз", 1.0, 1.3), word("три", 2.3, 2.6)}
 
 			if tt.word {

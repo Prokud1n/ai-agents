@@ -174,11 +174,13 @@ type MeasureSubtitle struct {
 	UnderHook UnderHook `json:"under_hook,omitempty"`
 }
 
-// MeasureTitle: Lag is the start of the title minus the start of the sound of its word At, seconds.
+// MeasureTitle: Lag is the start of the title minus the start of the sound of its word At, seconds; Shown (the topic
+// only) how long it is on the screen by timeline.json, seconds — under MinTopicShown the topic flashes by.
 type MeasureTitle struct {
 	Index int         `json:"index"`
 	Lag   float64     `json:"lag"`
 	Onset OnsetSource `json:"onset"`
+	Shown *float64    `json:"shown,omitempty"`
 }
 
 // OnsetSource is how the start of the sound of a word was found for a lag.

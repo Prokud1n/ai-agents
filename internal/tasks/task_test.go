@@ -57,14 +57,11 @@ func TestCanTransition(t *testing.T) {
 	}
 }
 
-func TestStatusFinal(t *testing.T) {
-	t.Parallel()
-
-	for _, s := range Statuses {
-		expected := s == ApprovedStatus || s == RejectedStatus || s == FailedStatus
-		assert.Equal(t, expected, s.Final(), string(s))
-	}
-}
+// Texts of the drafts in the tests.
+const (
+	testDraftText  = "draft"
+	testSecondText = "v2"
+)
 
 func TestUpdateToRunning(t *testing.T) {
 	t.Parallel()
@@ -146,7 +143,7 @@ func TestRunUpdaters(t *testing.T) {
 		expectedErr error
 		expected    Status
 	}{
-		{name: "complete", input: running, updater: UpdateToAwaitingApproval(testRunID, "draft", testNow), expected: AwaitingApprovalStatus},
+		{name: "complete", input: running, updater: UpdateToNewVersion(testRunID, Output{Text: testDraftText}, testNow), expected: AwaitingApprovalStatus},
 		{name: "retry", input: running, updater: UpdateToRetry(testRunID, "boom", runAfter, testNow), expected: QueuedStatus},
 		{name: "give up a revision", input: running, updater: UpdateToRunFailed(testRunID, "boom", "Причина.", testNow), expected: AwaitingApprovalStatus},
 		{name: "interrupt", input: running, updater: UpdateToInterrupted(testRunID, testNow), expected: QueuedStatus},
@@ -157,7 +154,7 @@ func TestRunUpdaters(t *testing.T) {
 		},
 		{
 			name: "another run took over", input: running, expectedErr: ErrConflict,
-			updater: UpdateToAwaitingApproval("run-0", "draft", testNow),
+			updater: UpdateToNewVersion("run-0", Output{Text: testDraftText}, testNow),
 		},
 		{
 			name: "task is no longer running", input: &Task{ID: 1, Status: AwaitingApprovalStatus, Version: 1, RunID: testRunID},
@@ -183,17 +180,17 @@ func TestRunUpdaters(t *testing.T) {
 	}
 }
 
-func TestUpdateToAwaitingApprovalAddsVersion(t *testing.T) {
+func TestUpdateToNewVersionAddsVersion(t *testing.T) {
 	t.Parallel()
 
-	change, err := UpdateToAwaitingApproval(testRunID, "v2", testNow)(
+	change, err := UpdateToNewVersion(testRunID, Output{Text: testSecondText}, testNow)(
 		Task{ID: 7, Status: RunningStatus, Version: 1, Attempts: 1, RunID: testRunID, LastError: "old"})
 
 	require.NoError(t, err)
 	assert.Equal(t, 2, change.Task.Version)
 	assert.Empty(t, change.Task.LastError)
 	require.NotNil(t, change.Version)
-	assert.Equal(t, Version{TaskID: 7, Version: 2, Content: "v2", CreatedAt: testNow}, *change.Version)
+	assert.Equal(t, Version{TaskID: 7, Version: 2, Content: testSecondText, CreatedAt: testNow}, *change.Version)
 }
 
 func TestUpdateToNewVersionKeepsVideo(t *testing.T) {

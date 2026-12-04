@@ -141,7 +141,7 @@ func TestIntegrationRedisQueueReclaimsMessagesOfDeadWorkers(t *testing.T) {
 func TestIntegrationPoolRunsTasks(t *testing.T) {
 	t.Parallel()
 
-	env := newTestEnv(t, pgtest.Connect(t), fakeResult{text: "v1"}, fakeResult{text: "v2"})
+	env := newTestEnv(t, pgtest.Connect(t), fakeResult{text: "v1"}, fakeResult{text: testSecondText})
 	q := newTestQueue(t, time.Hour)
 	env.service.queue = q
 	env.service.now = time.Now

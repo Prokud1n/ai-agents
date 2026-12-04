@@ -13,8 +13,8 @@ import (
 	"github.com/Prokud1n/ai-agents/internal/tasks"
 )
 
-// Module connects the gateway and the tasks; it needs gateway.Module, tasks.Module and ideas.Module and replaces
-// tasks.LogNotifierModule. Events of the gateway go to Handler instead of gateway.AckHandler. tasks.Notifier
+// Module connects the gateway and the tasks; it needs gateway.Module, tasks.Module and ideas.Module and provides
+// tasks.Notifier. Events of the gateway go to Handler instead of gateway.AckHandler. tasks.Notifier
 // is Notifier when the gateway is on (bot tokens are set), otherwise tasks.LogNotifier: without Telegram the
 // app starts as before and drafts go to the log.
 //
