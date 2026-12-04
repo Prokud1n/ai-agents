@@ -10,9 +10,12 @@ import (
 
 // heardOf are the words of Whisper (separated by spaces) with the starts of their sound.
 func heardOf(words string, at ...float64) []heardWord {
+	fields := strings.Fields(words)
 	out := make([]heardWord, 0, len(at))
-	for i, w := range strings.Fields(words) {
-		out = append(out, heardWord{text: w, at: at[i]})
+
+	for len(fields) > 0 && len(at) > 0 {
+		out = append(out, heardWord{text: fields[0], at: at[0]})
+		fields, at = fields[1:], at[1:]
 	}
 
 	return out
@@ -45,7 +48,7 @@ func TestRevealTimes(t *testing.T) {
 			expected: []float64{1, 2.2}, uneven: true,
 		},
 		{name: "one word for two", text: "раз", heard: heardOf("раз два", 1, 2), expected: []float64{1}, uneven: true},
-		{name: "no words", text: "—", heard: heardOf("раз", 1)},
+		{name: "no words", text: "—", heard: heardOf("ну", 1)},
 		{
 			name: "a hyphenated word of the text is two of Whisper", text: "про онлайн-занятия в парке.",
 			heard:    heardOf("про онлайн занятия в парке", 1, 1.3, 1.7, 2.2, 2.4),

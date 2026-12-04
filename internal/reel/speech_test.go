@@ -53,16 +53,16 @@ func reelOf(source *ffmpeg.Levels, keep []roughcut.Interval) *ffmpeg.Levels {
 }
 
 // TestRenderAndMeasureAgree: reel render cuts by the threshold reel measure checks by. The words of Whisper are
-// stretched over the breaths and the room: «два» ends 0.6 s after its sound, «три» starts 0.5 s before its sound, in
-// a breath; «четыре» holds a pause with a breath inside it. With the reel's threshold no pause and no speech at a
+// stretched over the breaths and the room: «день» ends 0.6 s after its sound, «вечер» starts 0.5 s before its sound,
+// in a breath; «ночь» holds a pause with a breath inside it. With the reel's threshold no pause and no speech at a
 // joint is left; with the rough cut's one the breaths stay in the reel.
 func TestRenderAndMeasureAgree(t *testing.T) {
 	t.Parallel()
 
 	words := []transcription.Word{
-		{Word: "раз", Start: 0.5, End: 0.9}, {Word: "два", Start: 1.0, End: 2.0},
-		{Word: "лишнее", Start: 2.3, End: 2.7},
-		{Word: "три", Start: 2.9, End: 3.8}, {Word: "четыре", Start: 3.9, End: 5.2}, {Word: "пять", Start: 5.3, End: 5.7},
+		{Word: "утро", Start: 0.5, End: 0.9}, {Word: "день", Start: 1.0, End: 2.0},
+		{Word: "мимо", Start: 2.3, End: 2.7},
+		{Word: "вечер", Start: 2.9, End: 3.8}, {Word: "ночь", Start: 3.9, End: 5.2}, {Word: "снова", Start: 5.3, End: 5.7},
 	}
 	source := cleanSource(
 		[3]float64{0.5, 0.9, cleanVoice}, [3]float64{1.0, 1.4, cleanVoice}, [3]float64{1.7, 1.9, cleanBreath},
