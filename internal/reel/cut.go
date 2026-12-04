@@ -32,7 +32,7 @@ const (
 type Opening struct {
 	Variant OpeningVariant `json:"variant"`
 	// Teaser is required with TeaserOpeningVariant and not allowed with HookOpeningVariant.
-	Teaser *Span `json:"teaser,omitempty"`
+	Teaser *Teaser `json:"teaser,omitempty"`
 	// Hook is required with both variants.
 	Hook *Hook `json:"hook,omitempty"`
 }
@@ -41,6 +41,32 @@ type Opening struct {
 type Span struct {
 	From string `json:"from"`
 	To   string `json:"to"`
+}
+
+// Teaser is the piece of the source the reel starts with: the words From..To (ids), both included, in black and white
+// with the interface of a camera over it, at Zoom (MinZoom..MaxZoom as a segment; 0 — DefaultTeaserZoom, W2.3). The
+// interface of the camera is drawn over the picture and is not zoomed.
+type Teaser struct {
+	From string  `json:"from"`
+	To   string  `json:"to"`
+	Zoom float64 `json:"zoom,omitempty"`
+}
+
+// DefaultTeaserZoom is the zoom of a teaser without one: the whole frame.
+const DefaultTeaserZoom = 1.0
+
+// Span is the words of the teaser.
+func (t Teaser) Span() Span {
+	return Span{From: t.From, To: t.To}
+}
+
+// ZoomOrDefault is the zoom of the teaser, DefaultTeaserZoom when it has none.
+func (t Teaser) ZoomOrDefault() float64 {
+	if t.Zoom == 0 {
+		return DefaultTeaserZoom
+	}
+
+	return t.Zoom
 }
 
 // HookAnimation is how the hook appears.

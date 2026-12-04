@@ -343,8 +343,8 @@ part) до звука следующего, если пауза ≤ 0,5 с, ин
   хук без строк с темой — `TestValidateExample`) — в паре с validate. Субтитры под хуком — в своё время
   (`underHook` → `BelowUnderHook`, `shifted`/`hidden` и `MinShiftedShown` удалены; measure — лаг как у любого
   субтитра). explicit-путь (`subtitles.ExplicitStyle`: продуктовый `DefaultStyle`/`style.yaml` не меняются): хук и тема
-  ×1,25 (`explicitHookGrowth`, кегль 153), поля 54 px (строка ≤ 90 % ширины), `HookStyle.widthFactor` 0,82 — libass
-  рисует Fira ExtraBold уже, чем дают advances (`hookTextWidth`; в продукте 0 — без поправки); мягкая тень — тёмная
+  ×1,25 (`explicitHookGrowth`, кегль 153), поля 54 px (строка ≤ 90 % ширины), ширина строки — сумма advances Fira ExtraBold
+  без поправки (`hookTextWidth`; W2.3 убрал `widthFactor` 0,82 W2.2 — калибровка по уже ужатой строке); мягкая тень — тёмная
   размытая копия текста (`shadowTags`: 65 %, `\blur6`, сдвиг 4 px) перед ним у still/select/typewriter.
   `textBlock`/`blockOf` (`explicit_hook.go`): низ хука (и темы) — всегда в верхних `explicitTextBottom` 38 % кадра
   (над лицом), при субтитрах одновременно с ним — ещё место под их фактическим числом строк + `hook.gap`; хук
@@ -371,6 +371,45 @@ part) до звука следующего, если пауза ≤ 0,5 с, ин
   `TestJointEndingNotIntoRemoved`, `TestJointEnding`, `TestFindPausesWithoutEndings`, с ffmpeg — `TestRenderWithFFmpeg`
   (субтитр под хуком: полоса от его отступа после ухода рамки select — `subtitles.SelectFrameGone`), `TestRenderGradeWithFFmpeg` (светлый верх →
   верх темнее низа > 10 и без зума, и с зумом 1,3).
+- Правки render и замеров по живому прогону 04.12 (W2.3). Ширина хука и темы: поправка `widthFactor` убрана — libass
+  рисует строку на 0,99–1,01 суммы advances (Mac: 16 заглавных при 88 % — оценка 895 px, нарисовано 886; CI:
+  1,004–1,007); 0,82 W2.2 снято со строки, уже ужатой до 82 %: render считал, что строка влезает, libass молча переносил
+  её в третью строку; масштаб подбирается с запасом `explicitWidthMargin` 1,01 (`HookStyle.fitMargin` в `fitScaleOf`,
+  в продукте 0 — без запаса; так же `ExplicitLineFit.Scale/Fits`); `\q2` во всех событиях текста хука и
+  темы (`stillEvents`, select — через `selectHook.look` `noWrap` в explicit-пути, продуктовый `selectEvents` не меняется,
+  typewriter — как был). `subtitles.FitExplicitLine` (`ExplicitLineFit`: ширина в полный размер, место 90 %, наименьший
+  масштаб `hookMinScale` 50 %; у typewriter — с двумя курсорами, как `cursorWords`) → `reel.WidthErrors` (`fit.go`): строка шире места даже при наименьшем масштабе —
+  `*FieldError` на `opening.hook.lines[i]`/`titles[i].text` (только `kind: topic`); `reel validate` — ошибка (код 1),
+  `reel render` — warn с числами (`Validate` их не содержит: старые cut.json рендерятся). Субтитр у края хука:
+  `reel.UnderHookMinOverlap` 0,25 с — общая для `underHook` (timeline `under_hook`) и render (`ExplicitData.MinOverlap`:
+  `subtitlesWith`/`shownWith` — хук и тема не ужимаются под такой субтитр, он на обычном месте; обычные заголовки — по
+  любому пересечению, как раньше); measure берёт `under_hook` из timeline. Чтобы такой субтитр на обычном месте не
+  рисовался поверх хука или темы (до ~7 кадров), `reel.clearTexts` (`clearOf`) кончает текст хука с строками и темы на
+  старте субтитра (или начинает на его конце): `timeline.hook.reel_end` и `titles[].reel_end` — фактические, fade в
+  `stillEvents`/select ужимается сам, зум хука (`hookZoomOf`) и рамка select — по исходному времени хука. Тизер: `opening.teaser` — тип `Teaser`
+  (`from`, `to`, `zoom` 1,0–1,6, пусто = `DefaultTeaserZoom` 1,0; `Span()`), зум — у части тизера в `framingSpans`
+  (интерфейс камеры — ASS поверх, не масштабируется); паузы тизера — `roughcut.SpanData.TightPauses` (`cutGrid.tight`):
+  пауза считается от громкой речи до громкой (`loudEdge` в `pause`, края тишины в `silenceCut`), тихие окончания — её
+  часть, но остаются в рилс; оставляется max(`breathPause`, окончания + tailMin + leadMin). Основная часть — как была
+  (тизер и основная часть и раньше сжимались одинаково; вероятная причина паузы 0,4 с в тизере — тишина ≤ 0,3 с без
+  тихих окончаний по краям, она не сжималась; стык `pause` в тизере — сжатая пауза внутри одного куска, не граница). `reel.Warnings`
+  — тизер длиннее `MaxTeaserDuration` 3,5 с по словам: `warning: …` в выводе `reel validate`, не ошибка.
+  `measure.json`: `teaser_duration` (конец последней части тизера, 0 — нет), `suspect_words`. Подозрительные слова
+  (`suspect.go`): `MarkSuspects` — `Word.Bursts` (вспышки речи над порогом reel, `roughcut.HeardSpeech` без щелчков и
+  без отрезков у края слова короче `suspectEdge` 0,1 с — хвост или начало соседнего слова, `withoutEdgeRuns`;
+  разделённые ≥ `SuspectGap` 80 мс окон не громче `ending`; только при ≥ 2) и `Word.Suspect` (bursts или длина
+  **звука** — от первого до последнего окна речи внутри слова, `wordBursts` → `(bursts, sound)`; без контраста — по
+  Whisper — > `SuspectStretch` 2 × `ExpectedWordDuration` = 0,15 + 0,07 с на букву/цифру); долгая гласная без тишины —
+  одна вспышка, suspect только по длине; слово, растянутое Whisper в тишину, по длине звука не suspect.
+  `suspect_words[].duration` — по Whisper. `reel transcribe`
+  размечает новый transcript.json и дописывает метки в старый без `-force` (`Preparer.remark`, если все три файла есть и
+  метки изменились; иначе `ErrTranscriptExists`; id не меняются); measure считает `suspect_words` сам по
+  transcript.json + levels.json исходника (`SuspectWords`, каждое вхождение в рилс). Проверка —
+  `subtitles.TestExplicitTwoLineTopic` (19 + 18 заглавных → 2 строки, ≤ 90 %, 80–85 %: 82 %), `TestExplicitHookNoWrap`,
+  `TestFitExplicitLine`, `TestExplicitMinOverlap`, `TestExplicitHookEndsAtSubtitle`, с ffmpeg — `TestHookWidthWithFFmpeg` (ширина персиковых пикселей
+  каждой строки = оценка ± 3 %, третьей строки нет); `reel.TestUnderHook`, `TestWidthErrors`, `TestWarnings`,
+  `TestTeaserZoom`, `TestClearTexts`, `TestMarkSuspects`, `TestWordBursts`, `TestSuspectWordsOfTheReel`, `TestPrepareMarksSuspects`,
+  `roughcut.TestCutSpanTightPauses`; `cmd/reel` `TestRunValidate`.
 
 ### База знаний
 

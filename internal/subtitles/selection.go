@@ -164,8 +164,13 @@ func linesWidth(words []string, lines [][2]int, style *Style) float64 {
 // above fullScaleX for a short hook, below hookMinScale for one that does not fit.
 func fitScaleOf(words []string, lines [][2]int, style *Style) int {
 	room := float64(FrameWidth - 2*style.hookMarginSide())
+	width := linesWidth(words, lines, style)
 
-	return int(math.Floor(percentBase * room / linesWidth(words, lines, style)))
+	if m := style.Hook.fitMargin; m > 0 {
+		width *= m
+	}
+
+	return int(math.Floor(percentBase * room / width))
 }
 
 // selectTimes are the moments of the animation within the hook's time, ms: the growth starts and ends, the frame and

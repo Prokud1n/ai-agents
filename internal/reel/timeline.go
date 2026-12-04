@@ -119,6 +119,21 @@ type Measure struct {
 	Subtitles       []MeasureSubtitle `json:"subtitles"`
 	Titles          []MeasureTitle    `json:"titles"`
 	Luma            *Luma             `json:"luma,omitempty"`
+	// TeaserDuration is how long the teaser is in the reel, seconds (0 — no teaser; W2.3).
+	TeaserDuration float64 `json:"teaser_duration"`
+	// SuspectWords are the words of the reel Whisper may have merged or stretched (MarkSuspects, W2.3), in the order of
+	// the reel: the editor and the critic do not hear the sound.
+	SuspectWords []MeasureSuspectWord `json:"suspect_words"`
+}
+
+// MeasureSuspectWord is a suspect word of the reel: its id, its time in the reel, the bursts of speech in it (0 —
+// suspect by its length) and its length in the source by Whisper, seconds.
+type MeasureSuspectWord struct {
+	ID        string  `json:"id"`
+	ReelStart float64 `json:"reel_start"`
+	ReelEnd   float64 `json:"reel_end"`
+	Bursts    int     `json:"bursts"`
+	Duration  float64 `json:"duration"`
 }
 
 // MeasureLoudness is the loudness of the reel: LUFS, dBTP and the loudness range, LU.

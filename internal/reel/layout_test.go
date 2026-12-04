@@ -78,7 +78,7 @@ func layoutCut(teaser bool) *Cut {
 
 	if teaser {
 		cut.Opening.Variant = TeaserOpeningVariant
-		cut.Opening.Teaser = &Span{From: w4, To: w5}
+		cut.Opening.Teaser = &Teaser{From: w4, To: w5}
 	}
 
 	return cut
@@ -286,6 +286,20 @@ func TestUnderHook(t *testing.T) {
 		{
 			name: "starts under it: below it, not shifted", input: TimelineSubtitle{ReelStart: 3.5, ReelEnd: 4.45},
 			expected: TimelineSubtitle{ReelStart: 3.5, ReelEnd: 4.45, UnderHook: BelowUnderHook},
+		},
+		{
+			// W2.3: under the hook for 1.0 s — below it, as before.
+			name: "under it for 1 s: below it", input: TimelineSubtitle{ReelStart: 3, ReelEnd: 5},
+			expected: TimelineSubtitle{ReelStart: 3, ReelEnd: 5, UnderHook: BelowUnderHook},
+		},
+		{
+			// W2.3: started 0.03 s before the hook ended — at its own place, the hook makes no room for it.
+			name: "touches its end for 0.03 s: at its place", input: TimelineSubtitle{ReelStart: 3.97, ReelEnd: 5.9},
+			expected: TimelineSubtitle{ReelStart: 3.97, ReelEnd: 5.9},
+		},
+		{
+			name: "touches its start for 0.2 s: at its place", input: TimelineSubtitle{ReelStart: 0.5, ReelEnd: 2.2},
+			expected: TimelineSubtitle{ReelStart: 0.5, ReelEnd: 2.2},
 		},
 		{
 			name: "a hook without lines: at its place", input: TimelineSubtitle{ReelStart: 2.1, ReelEnd: 3.1},
@@ -504,4 +518,98 @@ func TestBuildLayoutHeard(t *testing.T) {
 	// In the reel w3 is heard 0.45 s before w4 starts (3.85 and 4.3 in the source), not 0.6 s (Whisper's 3.7).
 	assert.InDelta(t, 3.85-4.3, l.main[3].heard-l.main[4].start, 0.011, "w3 from its sound")
 	assert.Greater(t, l.main[3].heard, l.main[3].start, "later than Whisper's start (at the start of its part)")
+}
+
+// TestTeaserZoom: the teaser is at opening.teaser.zoom (W2.3), in black and white; without it — the whole frame.
+func TestTeaserZoom(t *testing.T) {
+	t.Parallel()
+
+	transcript := layoutWords()
+
+	tests := []struct {
+		name     string
+		zoom     float64
+		expected float64
+	}{
+		{name: "no zoom: the whole frame", expected: DefaultTeaserZoom},
+		{name: "a close-up", zoom: 1.4, expected: 1.4},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cut := layoutCut(true)
+			cut.Opening.Teaser.Zoom = tt.zoom
+
+			l, err := buildLayout(&layoutData{
+				cut: cut, transcript: transcript, levels: spokenLevels(transcript), duration: transcript.Duration,
+				rate: testRate,
+			})
+			require.NoError(t, err)
+			require.Equal(t, TeaserPartKind, l.parts[0].Kind)
+			assert.InDelta(t, tt.expected, l.parts[0].Zoom, 1e-9)
+
+			spans := framingSpans(l.parts, hookZoom{start: l.mainStart, end: l.mainStart})
+			require.NotEmpty(t, spans)
+			assert.InDelta(t, tt.expected, spans[0].Zoom, 1e-9)
+			assert.True(t, spans[0].Gray, "the teaser in black and white")
+			assert.InDelta(t, l.mainStart, spans[0].End, 1e-9)
+		})
+	}
+}
+
+// TestClearTexts: a subtitle shown with the hook or the topic for less than UnderHookMinOverlap (0.2 s here) ends the
+// text when it starts (or starts it when it ends): no overlap, the subtitle at its own place; one shown with it for 1 s
+// stands under the hook, which keeps its time.
+func TestClearTexts(t *testing.T) {
+	t.Parallel()
+
+	hook := &TimelineHook{ReelStart: 2, ReelEnd: 4, Lines: []string{hookText}}
+	topic := TimelineTitle{Kind: TopicTitleKind, Text: topicTitle, ReelStart: 4.2, ReelEnd: 6}
+
+	tests := []struct {
+		name      string
+		sub       TimelineSubtitle
+		hook      [2]float64
+		topic     [2]float64
+		underHook UnderHook
+	}{
+		{
+			name: "0.2 s with the hook: the hook ends when it starts", sub: TimelineSubtitle{ReelStart: 3.8, ReelEnd: 4.1},
+			hook: [2]float64{2, 3.8}, topic: [2]float64{4.2, 6},
+		},
+		{
+			name: "1 s with the hook: under it", sub: TimelineSubtitle{ReelStart: 3, ReelEnd: 4.1},
+			hook: [2]float64{2, 4}, topic: [2]float64{4.2, 6}, underHook: BelowUnderHook,
+		},
+		{
+			name: "0.2 s with the end of the topic: it ends when the subtitle starts",
+			sub:  TimelineSubtitle{ReelStart: 5.8, ReelEnd: 7}, hook: [2]float64{2, 4}, topic: [2]float64{4.2, 5.8},
+		},
+		{
+			name: "0.1 s with the start of the topic: it starts when the subtitle ends",
+			sub:  TimelineSubtitle{ReelStart: 4.1, ReelEnd: 4.3}, hook: [2]float64{2, 4}, topic: [2]float64{4.3, 6},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			shown, titles, subs := clearTexts(hook, []TimelineTitle{topic}, []TimelineSubtitle{tt.sub})
+
+			assert.InDelta(t, tt.hook[0], shown.ReelStart, 1e-9)
+			assert.InDelta(t, tt.hook[1], shown.ReelEnd, 1e-9)
+			assert.InDelta(t, tt.topic[0], titles[0].ReelStart, 1e-9)
+			assert.InDelta(t, tt.topic[1], titles[0].ReelEnd, 1e-9)
+			assert.Equal(t, tt.underHook, subs[0].UnderHook)
+			assert.InDelta(t, 4, hook.ReelEnd, 1e-9, "the hook of the zoom keeps its time")
+		})
+	}
+
+	// A hook without lines draws nothing: its time stays.
+	bare := &TimelineHook{ReelStart: 2, ReelEnd: 4}
+	shown, _, _ := clearTexts(bare, nil, []TimelineSubtitle{{ReelStart: 3.8, ReelEnd: 5}})
+	assert.InDelta(t, 4, shown.ReelEnd, 1e-9)
 }

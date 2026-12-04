@@ -104,7 +104,7 @@ func ReelLength(cut *Cut, t *Transcript) float64 {
 func reelSpans(cut *Cut) []Span {
 	spans := make([]Span, 0, len(cut.Segments)+1)
 	if cut.Opening.Variant == TeaserOpeningVariant && cut.Opening.Teaser != nil {
-		spans = append(spans, *cut.Opening.Teaser)
+		spans = append(spans, cut.Opening.Teaser.Span())
 	}
 
 	for _, s := range cut.Segments {
@@ -189,7 +189,11 @@ func (v *validator) checkOpening() {
 			break
 		}
 
-		if r, ok := v.resolve("opening.teaser", *o.Teaser); ok {
+		if o.Teaser.Zoom != 0 {
+			v.checkZoom("opening.teaser.zoom", o.Teaser.Zoom)
+		}
+
+		if r, ok := v.resolve("opening.teaser", o.Teaser.Span()); ok {
 			v.teaserRange = &r
 		} else {
 			v.partsOK = false

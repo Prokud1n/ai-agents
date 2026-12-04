@@ -251,13 +251,16 @@ func planReel(cut *Cut, files *sourceFiles, duration, rate float64) (*reelPlan, 
 	}
 
 	hook := hookTime(cut, files.transcript, layout, rate)
+	// The close-up of the hook keeps its time; its text may end earlier, clear of a subtitle (clearTexts).
 	hz := hookZoomOf(layout.parts, hook, cut.Opening.Hook.Zoom)
+	shown, titles, subs := clearTexts(hook, titleTimes(cut, files.transcript, layout, hook.ReelEnd),
+		subtitleTimes(cut, files.transcript, layout, nil))
 
 	plan := &reelPlan{
 		layout:    layout,
-		subtitles: subtitleTimes(cut, files.transcript, layout, hook),
-		titles:    titleTimes(cut, files.transcript, layout, hook.ReelEnd),
-		hook:      hook,
+		subtitles: subs,
+		titles:    titles,
+		hook:      shown,
 		hookZoom:  hz,
 		framing:   framingSpans(layout.parts, hz),
 	}
@@ -349,6 +352,7 @@ func explicitData(job *renderJob, topbar *config.Reel) *subtitles.ExplicitData {
 		ToneMap: job.info.HDR(), Duration: p.layout.duration,
 		FadeEvery:  job.cut.SubtitleReveal.ByWords(),
 		TopbarLeft: topbar.TopbarLeft, TopbarRight: topbar.TopbarRight,
+		MinOverlap: UnderHookMinOverlap,
 	}
 
 	// A hook without lines draws nothing: the speech under it has its subtitles at their place.
@@ -409,6 +413,12 @@ func (r *Renderer) warn(ctx context.Context, cut *Cut, p *reelPlan) {
 		if t.ReelEnd <= t.ReelStart {
 			r.log.WarnContext(ctx, "reel: a title ends before the hook does and is not shown", "index", t.Index)
 		}
+	}
+
+	// reel validate rejects such a line (W2.3); a cut of before it is still rendered, the line past the margins.
+	for _, err := range WidthErrors(cut) {
+		r.log.WarnContext(ctx, "reel: a line of the hook or the topic is wider than the frame, libass draws it past "+
+			"the side margins", "error", err)
 	}
 
 	r.warnConfig(ctx)

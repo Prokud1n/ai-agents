@@ -103,9 +103,9 @@ type HookStyle struct {
 	// (hideHookRepeat).
 	HideRepeat bool `yaml:"hide_repeat"`
 
-	// widthFactor corrects the width of a line estimated by the advances of the font (hookTextWidth) to what libass
-	// draws; 0 — none (the product's style). Not in the style file: the explicit path's (ExplicitStyle).
-	widthFactor float64
+	// fitMargin: the lines are fitted to the room as if this many times wider (fitScaleOf); 0 — as estimated (the
+	// product's style). Not in the style file: the explicit path's (ExplicitStyle, explicitWidthMargin).
+	fitMargin float64
 }
 
 // hookMaxLines is how many lines the hook (and a block of the screen notes) takes at most.

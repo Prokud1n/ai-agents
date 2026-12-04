@@ -32,10 +32,6 @@ func (s *Style) hookTextWidth(text string) float64 {
 	h := &s.Hook
 	size := float64(h.Size)
 
-	if h.widthFactor > 0 {
-		size *= h.widthFactor
-	}
-
 	if h.Font != defaultAccentFont {
 		return float64(utf8.RuneCountInString(text)) * size * h.CharWidth
 	}

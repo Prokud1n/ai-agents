@@ -17,8 +17,6 @@ const (
 	PauseLimit = 0.3
 	// timePrecision keeps milliseconds in timeline.json.
 	timePrecision = 1000
-	// teaserZoom: the teaser is the whole frame (cut.json has no zoom of it).
-	teaserZoom = 1.0
 	// gridEpsilon: times on the frame grid computed in floating point.
 	gridEpsilon = 1e-6
 )
@@ -76,7 +74,7 @@ func pieces(cut *Cut, t *Transcript) []piece {
 	}
 
 	if cut.Opening.Variant == TeaserOpeningVariant && cut.Opening.Teaser != nil {
-		add(TeaserPartKind, *cut.Opening.Teaser, teaserZoom)
+		add(TeaserPartKind, cut.Opening.Teaser.Span(), cut.Opening.Teaser.ZoomOrDefault())
 	}
 
 	for _, s := range cut.Segments {
@@ -111,6 +109,8 @@ func buildLayout(d *layoutData) (*reelLayout, error) {
 		keep := roughcut.CutSpan(&roughcut.SpanData{
 			Words: words, From: all[i].from, To: all[j].to, Levels: d.levels, Duration: d.duration, FrameRate: d.rate,
 			MaxPause: PauseLimit, Speech: SpeechOptions(), LastInReel: j == len(all)-1,
+			// The teaser is a few seconds of the strongest phrase: its pauses are counted from the loud speech (W2.3).
+			TightPauses: all[i].kind == TeaserPartKind,
 		})
 
 		split := splitRun(keep, words, all[i:j+1], d.rate)
