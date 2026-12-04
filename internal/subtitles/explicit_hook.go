@@ -59,11 +59,15 @@ func blockHeight(lines, scale int, style *Style) float64 {
 }
 
 // blockOf places the hook (or the topic) of the lines (the words of their width: with the cursors of the typewriter)
-// shown from start to end over the subtitles: as selectionOf, and when subtitles are shown with it — room for the
-// most lines of them and hook.gap under it within explicitTextBottom — moved up (not over the top line and hook.gap),
-// then made smaller. The subtitles shown with it stand hook.gap under it, not over their own place.
+// shown from start to end over the subtitles: as selectionOf, but its bottom always within explicitTextBottom of the
+// frame (over the face), with room under it for the most lines of the subtitles shown with it and hook.gap — moved up
+// (not over the top line and hook.gap), then made smaller. The subtitles shown with it stand hook.gap under it, not
+// over their own place.
 func blockOf(words []string, lines [][2]int, span ExplicitSpan, subs []ExplicitSubtitle, style *Style) *textBlock {
 	block := &textBlock{words: words, lines: lines, sel: selectionOf(words, lines, style)}
+	if style.hookPosition() == BottomPosition {
+		return block
+	}
 
 	shown := 0
 
@@ -73,25 +77,28 @@ func blockOf(words []string, lines [][2]int, span ExplicitSpan, subs []ExplicitS
 		}
 	}
 
-	if shown == 0 || style.hookPosition() == BottomPosition {
-		return block
+	limit := explicitTextBottom * FrameHeight
+	if shown > 0 {
+		limit -= float64(style.Hook.Gap) + float64(shown*style.Text.Size)*lineHeightFactor
 	}
 
-	limit := explicitTextBottom*FrameHeight - float64(style.Hook.Gap) -
-		float64(shown*style.Text.Size)*lineHeightFactor
 	scale := block.sel.scale
-	top := block.sel.center.y - blockHeight(len(lines), scale, style)/2
+	height := func(scale int) float64 { return blockHeight(len(lines), scale, style) }
+	top := block.sel.center.y - height(scale)/2
 
-	if top+blockHeight(len(lines), scale, style) > limit {
-		top = max(float64(topbarBottom(style)+style.Hook.Gap), limit-blockHeight(len(lines), scale, style))
+	if top+height(scale) > limit {
+		top = max(float64(topbarBottom(style)+style.Hook.Gap), limit-height(scale))
+
+		if top+height(scale) > limit {
+			scale = max(int(math.Floor(percentBase*(limit-top)/float64(len(lines)*style.Hook.Size))), 1)
+		}
+
+		block.sel = selectionAt(words, lines, style, scale, top)
 	}
 
-	if top+blockHeight(len(lines), scale, style) > limit {
-		scale = max(int(math.Floor(percentBase*(limit-top)/float64(len(lines)*style.Hook.Size))), 1)
+	if shown > 0 {
+		block.subtitles = max(int(math.Ceil(block.bottom(style)))+style.Hook.Gap, style.Layout.MarginTop)
 	}
-
-	block.sel = selectionAt(words, lines, style, scale, top)
-	block.subtitles = max(int(math.Ceil(block.bottom(style)))+style.Hook.Gap, style.Layout.MarginTop)
 
 	return block
 }
@@ -126,11 +133,11 @@ func topicBlock(t ExplicitTitle, subs []ExplicitSubtitle, style *Style) *textBlo
 	return blockOf(words, lines, ExplicitSpan{Start: t.Start, End: t.End}, subs, style)
 }
 
-// shadowStyle is the style the soft shadow of the hook is drawn in: the text dark and translucent, no shadow of its
-// own.
+// shadowStyle is the style the soft shadow of the hook is drawn in: the text dark and translucent, no key word in
+// another colour, no shadow of its own.
 func shadowStyle(style *Style) *Style {
 	shadow := *style
-	shadow.Hook.Color = hookShadowColor
+	shadow.Hook.Color, shadow.Hook.Highlight = hookShadowColor, ""
 	shadow.Hook.Shadow = Border{Color: hookShadowColor, Size: 0}
 
 	return &shadow
@@ -153,24 +160,29 @@ func (sel selection) shifted() selection {
 // stillEvents is a hook or a topic still at the place of the block from start to end, fading in and out over fade
 // ms: its soft shadow, then its text.
 func stillEvents(block *textBlock, start, end float64, fade int, style *Style) string {
-	var text strings.Builder
+	textOf := func(h *HookStyle) string {
+		var text strings.Builder
 
-	for i, line := range block.lines {
-		if i > 0 {
-			text.WriteString(assLineBreak)
+		for i, line := range block.lines {
+			if i > 0 {
+				text.WriteString(assLineBreak)
+			}
+
+			writeHookWords(&text, block.words, line, [2]int{}, h)
 		}
 
-		writeHookWords(&text, block.words, line, [2]int{}, &style.Hook)
+		return text.String()
 	}
 
 	fade = min(fade, int((end-start)*millisPerSecond)/2)
-	event := func(sel selection, extra string) string {
+	event := func(sel selection, extra, text string) string {
 		return fmt.Sprintf("Dialogue: %d,%s,%s,%s,,0,0,0,,{\\an5%s%s%s%s}%s\n", hookLayer, formatTime(start),
 			formatTime(end), hookStyleName, placeTags(sel.center, sel.center, 0), scaleTags(float64(sel.scale)),
-			fadTag(fade, fade), extra, text.String())
+			fadTag(fade, fade), extra, text)
 	}
 
-	return event(block.sel.shifted(), shadowTags()) + event(block.sel, "")
+	return event(block.sel.shifted(), shadowTags(), textOf(&shadowStyle(style).Hook)) +
+		event(block.sel, "", textOf(&style.Hook))
 }
 
 // topicEvents is the topic title still at its place, as large as the hook, with its shadow.

@@ -209,6 +209,13 @@ func (s *soundScan) subtitles(t *Timeline, cut *Cut) []MeasureSubtitle {
 
 	for _, sub := range t.Subtitles {
 		m := MeasureSubtitle{Index: sub.Index, Onset: NoOnsetSource, UnderHook: sub.UnderHook}
+		if sub.UnderHook == hiddenUnderHook {
+			// A timeline of before W2.2: the subtitle was not shown — no lag.
+			out = append(out, m)
+
+			continue
+		}
+
 		m.Shown = roundTo(sub.ReelEnd-sub.ReelStart, measurePrecision)
 		if c, ok := element(cut.Subtitles, sub.Index); ok {
 			m.Lag, m.Onset = s.lag(words, wordKey{part: partKind(c.Part), id: c.From}, sub.ReelStart)

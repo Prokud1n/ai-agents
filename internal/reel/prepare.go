@@ -178,17 +178,45 @@ func (p *Preparer) luma(ctx context.Context, path string, info *ffmpeg.MediaInfo
 		return nil
 	}
 
-	moments := make([]float64, 0, len(lumaMoments))
-	for _, share := range lumaMoments {
-		moments = append(moments, info.Duration*share)
-	}
-
-	luma, err := p.media.MeanLuma(ctx, path, moments, info.HDR(), noZoom)
+	luma, err := measureLuma(ctx, p.media, path, info, noZoom)
 	if err != nil {
 		p.log.WarnContext(ctx, "reel: failed to measure the luma of the source", "error", err)
 
 		return nil
 	}
 
-	return &luma
+	return luma
+}
+
+// lumaMeter measures the luma of a picture (ffmpeg.Runner.MeanLuma).
+type lumaMeter interface {
+	MeanLuma(ctx context.Context, path string, moments []float64, toneMap bool, zoom float64) (ffmpeg.Luma, error)
+}
+
+// errNoDuration: the source has no duration to take the moments of the luma in.
+var errNoDuration = errors.New("the duration of the source is unknown")
+
+// measureLuma is the luma of the source at lumaMoments of it (with the window of the zoom over 1: Luma.Zoomed).
+func measureLuma(
+	ctx context.Context,
+	m lumaMeter,
+	path string,
+	info *ffmpeg.MediaInfo,
+	zoom float64,
+) (*ffmpeg.Luma, error) {
+	if info.Duration <= 0 {
+		return nil, fmt.Errorf("failed to measure the luma of %s: %w", path, errNoDuration)
+	}
+
+	moments := make([]float64, 0, len(lumaMoments))
+	for _, share := range lumaMoments {
+		moments = append(moments, info.Duration*share)
+	}
+
+	luma, err := m.MeanLuma(ctx, path, moments, info.HDR(), zoom)
+	if err != nil {
+		return nil, fmt.Errorf("failed to measure the luma of %s: %w", path, err)
+	}
+
+	return &luma, nil
 }

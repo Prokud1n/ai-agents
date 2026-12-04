@@ -28,6 +28,8 @@ const (
 	MaxTextLines     = 2
 	MaxTextLineRunes = 32
 	MaxTopicLines    = 3
+	// MinTopicShown: the topic title is shown at least this long, seconds (by the words, from the end of the hook).
+	MinTopicShown = 1.5
 	// HookMinDuration and HookMaxDuration: the hook is shown from the start of the main part to the end of its word
 	// opening.hook.until, within these (HookDuration); a title starts after that word and not before HookMinDuration.
 	HookMinDuration = 2.0
@@ -62,11 +64,12 @@ func (e *FieldError) Error() string {
 
 // Validate checks cut.json against transcript.json and returns all the errors found (*FieldError), nil if the cut is
 // valid: the version, the ids, from ≤ to, the segments not overlapping, the length of the reel by words, the hook
-// (required; until — a word of the main part; no lines — no animation and no speed lines), the texts (lines, lengths, upper case, forbidden and invisible
-// characters), the enums and the zooms, the subtitles (from and to in the words of their part, a continuous piece of
-// them in the reel order — across joints too —, the teaser ones first, in the reel order and not overlapping within the
-// part), the titles (on the words of the main part, in the reel order, one at a time, after the phrase of the hook and
-// not before HookMinDuration into the main part; one topic at most, the first of them).
+// (required; until — a word of the main part; no lines — no animation and no speed lines), the texts (lines, lengths,
+// upper case, forbidden and invisible characters), the enums and the zooms, the subtitles (from and to in the words of
+// their part, a continuous piece of them in the reel order — across joints too —, the teaser ones first, in the reel
+// order and not overlapping within the part), the titles (on the words of the main part, in the reel order, one at a
+// time, after the phrase of the hook and not before HookMinDuration into the main part; one topic at most, the first
+// of them, shown at least MinTopicShown from the end of the hook).
 func Validate(cut *Cut, t *Transcript) []error {
 	v := validator{cut: cut, t: t}
 
@@ -214,26 +217,22 @@ func (v *validator) checkHook(h *Hook) {
 		v.failf("opening.hook.lines", "%d lines, want 0–%d", len(h.Lines), MaxHookLines)
 	}
 
-	// A hook without lines has no coloured text: nothing to animate, no speed lines towards it.
-	if len(h.Lines) == 0 {
-		if h.Animation != NoneHookAnimation {
-			v.failf("opening.hook.animation", "%q with no lines, want %q", h.Animation, NoneHookAnimation)
-		}
-
-		if h.SpeedLines {
-			v.failf("opening.hook.speed_lines", "true with no lines, want false")
-		}
-	}
-
 	for i, line := range h.Lines {
 		v.checkLine("opening.hook.lines["+strconv.Itoa(i)+"]", line, MaxHookLineRunes, true)
 	}
 
-	switch h.Animation {
-	case SelectBoxHookAnimation, TypewriterHookAnimation, NoneHookAnimation:
-	default:
+	// A hook without lines has no coloured text: nothing to animate, no speed lines towards it.
+	switch {
+	case h.Animation != SelectBoxHookAnimation && h.Animation != TypewriterHookAnimation &&
+		h.Animation != NoneHookAnimation:
 		v.failf("opening.hook.animation", "%q is not one of %q, %q, %q",
 			h.Animation, SelectBoxHookAnimation, TypewriterHookAnimation, NoneHookAnimation)
+	case len(h.Lines) == 0 && h.Animation != NoneHookAnimation:
+		v.failf("opening.hook.animation", "%q with no lines, want %q", h.Animation, NoneHookAnimation)
+	}
+
+	if len(h.Lines) == 0 && h.SpeedLines {
+		v.failf("opening.hook.speed_lines", "true with no lines, want false")
 	}
 
 	v.checkZoom("opening.hook.zoom", h.Zoom)
@@ -525,17 +524,40 @@ func (v *validator) placeTitle(field string, i, at, until int) {
 		return
 	}
 
-	v.checkTitleHook(field, at, pa)
+	v.checkTitleHook(field, at, pa, v.cut.Titles[i].Kind == TopicTitleKind)
 	v.checkTitleOrder(field, i, pa, pu)
+
+	if v.cut.Titles[i].Kind == TopicTitleKind {
+		v.checkTopicShown(field, pa, pu)
+	}
 }
 
-// checkTitleHook: a title starts after the phrase of the hook (opening.hook.until) and at least HookMinDuration into the
-// main part, so it is never shown with the hook.
-func (v *validator) checkTitleHook(field string, at, pa int) {
+// checkTopicShown: the topic title is shown at least MinTopicShown by the words — from the sound of its word at, not
+// before the end of the hook (render shows it so), to the end of its word until.
+func (v *validator) checkTopicShown(field string, pa, pu int) {
+	start := v.main.words[pa].start
+	if v.hookUntil >= 0 {
+		start = max(start, v.mainStart+HookDuration(v.main.words[v.hookUntil].end-v.mainStart))
+	}
+
+	if shown := v.main.words[pu].end - start; shown < MinTopicShown-timeEpsilon {
+		v.failf(field+".until", "the topic is shown %.1f s after the hook, want at least %.1f s", max(shown, 0),
+			MinTopicShown)
+	}
+}
+
+// checkTitleHook: a title starts after the phrase of the hook (opening.hook.until) and at least HookMinDuration
+// into the main part, so it is never shown with the hook; a topic may start on a word still under the hook — it is
+// shown from the end of the hook (right after it).
+func (v *validator) checkTitleHook(field string, at, pa int, topic bool) {
 	if v.hookUntil >= 0 && pa <= v.hookUntil {
 		v.failf(field+".at", "%s is not after the phrase of the hook (opening.hook.until %s)",
 			WordID(at), v.cut.Opening.Hook.Until)
 
+		return
+	}
+
+	if topic {
 		return
 	}
 

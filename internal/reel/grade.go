@@ -42,43 +42,69 @@ const (
 	percent    = 100
 )
 
-// sourceLight is the luma of the source (source.json, or measured by render) and whether its thirds are the frame's.
+// maxZoomedDrop: the shadow of the zoomed pieces may take them under reelFloor when the plain ones make up for it in
+// the mean of the reel (the product's T3.30), but their mean is never more than this under the plain pieces — the
+// light does not jump at a joint where the framing changes.
+const maxZoomedDrop = 6.0
+
+// sourceLight is the luma of the source (source.json, or measured by render; Zoomed — the window of the zoom of the
+// reel, measured by render when pieces are shown closer) and whether its thirds are the frame's.
 type sourceLight struct {
 	luma   ffmpeg.Luma
 	thirds bool
 }
 
 // lightOf is the light of the luma of a source of the display aspect (width over height, 0 unknown: as tall as 9:16).
-func lightOf(l *Luma, aspect float64) *sourceLight {
+func lightOf(l *ffmpeg.Luma, aspect float64) *sourceLight {
 	if l == nil {
 		return nil
 	}
 
-	return &sourceLight{
-		luma:   ffmpeg.Luma{Mean: l.Mean, Top: l.Top, Bottom: l.Bottom},
-		thirds: aspect <= verticalAspect*(1+aspectTolerance),
-	}
+	return &sourceLight{luma: *l, thirds: aspect <= verticalAspect*(1+aspectTolerance)}
 }
 
 // measured: the luma is known (a mean above 0, no NaN).
 func (l *sourceLight) measured() bool {
-	return l != nil && l.luma.Mean > 0 && !math.IsNaN(l.luma.Mean+l.luma.Top+l.luma.Bottom)
+	return l != nil && validLuma(&l.luma)
+}
+
+func validLuma(l *ffmpeg.Luma) bool {
+	return l.Mean > 0 && !math.IsNaN(l.Mean+l.Top+l.Bottom)
+}
+
+// zoomed is the luma of the zoom window when the zoomed pieces get a shadow of their own: measured, the thirds are the
+// frame's and zoomShare of the reel is zoomed; nil otherwise.
+func (l *sourceLight) zoomed(zoomShare float64) *ffmpeg.Luma {
+	if zoomShare <= 0 || !l.measured() || !l.thirds || l.luma.Zoomed == nil || !validLuma(l.luma.Zoomed) {
+		return nil
+	}
+
+	return l.luma.Zoomed
+}
+
+// reel is the estimate of the whole reel under the grade: with the zoomed pieces (ffmpeg.Grade.Reel) when they count.
+func (l *sourceLight) reel(grade *ffmpeg.Grade, zoomShare float64) ffmpeg.Luma {
+	if l.zoomed(zoomShare) == nil {
+		return grade.Graded(l.luma)
+	}
+
+	return grade.Reel(l.luma, zoomShare)
 }
 
 // fitGrade is the grade of the frame of a source of the light (nil or not measured: the preset — gradeTop and the
-// product's -0.3 EV): the shadow of the top (topFor), and the weakest exposure curve (steps of exposureStep, down to
-// gradeExposure) that with it brings the estimated mean of the reel to reelLevel. A source at brightSource or darker
-// keeps its exposure; the shadow fades out from brightSource to darkSource, under which only the warmth is left.
-func fitGrade(light *sourceLight) *ffmpeg.Grade {
+// product's -0.3 EV) in a reel whose zoomShare of the time is shown closer: the shadows of the top (fitTops), and the
+// weakest exposure curve (steps of exposureStep, down to gradeExposure) that with them brings the estimated mean of the
+// reel to reelLevel. A source at brightSource or darker keeps its exposure; the shadow fades out from brightSource to
+// darkSource, under which only the warmth is left.
+func fitGrade(light *sourceLight, zoomShare float64) *ffmpeg.Grade {
 	if !light.measured() {
 		return &ffmpeg.Grade{Exposure: presetExposure, Warmth: renderWarmth, Top: gradeTop}
 	}
 
 	grade := &ffmpeg.Grade{Warmth: renderWarmth}
-	luma := light.luma
 
-	if luma.Mean <= brightSource || luma.Mean >= lumaWhite {
-		grade.Top = roundHundredths(topFor(grade.Exposure, light))
+	if mean := light.luma.Mean; mean <= brightSource || mean >= lumaWhite {
+		fitTops(grade, light, zoomShare)
 
 		return grade
 	}
@@ -86,9 +112,9 @@ func fitGrade(light *sourceLight) *ffmpeg.Grade {
 	steps := int(math.Round(-gradeExposure / exposureStep))
 	for i := range steps + 1 {
 		grade.Exposure = roundHundredths(float64(-i) * exposureStep)
-		grade.Top = roundHundredths(topFor(grade.Exposure, light))
+		fitTops(grade, light, zoomShare)
 
-		if grade.Graded(luma).Mean <= reelLevel {
+		if light.reel(grade, zoomShare).Mean <= reelLevel {
 			break
 		}
 	}
@@ -99,18 +125,45 @@ func fitGrade(light *sourceLight) *ffmpeg.Grade {
 // presetExposure is the exposure of a source whose luma is unknown (the product's MEDIA_WORKER_GRADE_EXPOSURE).
 const presetExposure = -0.3
 
-// topFor is the shadow of the top of the frame under the exposure: gradeTop at least, stronger when without it the
-// upper third of the reel would not be topGap darker than its lower third, at most maxFittedTop, faded by the
-// brightness of the source (shadowShare); never so strong that the estimated mean falls under reelFloor. A source whose
-// thirds are not the frame's gets gradeTop.
-func topFor(exposure float64, light *sourceLight) float64 {
+// fitTops sets the shadows of the top under the exposure of the grade: of the frame (topFor of the source) and, when
+// the zoomed pieces count and need another one, of the zoomed pieces (topFor of the zoom window down to zoomedFloor:
+// closer the upper third shows less of the light wall — the thirds of the zoomed pieces came out equal under the
+// shadow of the frame in the product, T3.30).
+func fitTops(grade *ffmpeg.Grade, light *sourceLight, zoomShare float64) {
+	grade.Top, grade.ZoomTop = roundHundredths(topFor(grade.Exposure, light, &light.luma, reelFloor)), nil
+
+	window := light.zoomed(zoomShare)
+	if window == nil {
+		return
+	}
+
+	zoomTop := roundHundredths(topFor(grade.Exposure, light, window, zoomedFloor(grade, light, zoomShare)))
+	if zoomTop != grade.Top {
+		grade.ZoomTop = &zoomTop
+	}
+}
+
+// zoomedFloor is the mean the shadow of the zoomed pieces may take them down to: what keeps the estimated mean of
+// the reel at reelFloor with the plain pieces under the shadow of the grade's Top, and not more than maxZoomedDrop
+// under the plain pieces.
+func zoomedFloor(grade *ffmpeg.Grade, light *sourceLight, zoomShare float64) float64 {
+	plain := grade.Graded(light.luma).Mean
+
+	return math.Max((reelFloor-(1-zoomShare)*plain)/zoomShare, plain-maxZoomedDrop)
+}
+
+// topFor is the shadow of the top of a picture of the luma (the frame or the zoom window of the source of the light)
+// under the exposure: gradeTop at least, stronger when without it the upper third would not be topGap darker than the
+// lower third, at most maxFittedTop, faded by the brightness of the source (shadowShare); never so strong that the
+// estimated mean of the picture falls under floor. A source whose thirds are not the frame's gets gradeTop.
+func topFor(exposure float64, light *sourceLight, luma *ffmpeg.Luma, floor float64) float64 {
 	share := shadowShare(light.luma.Mean)
 	if !light.thirds {
 		return share * gradeTop
 	}
 
-	open := (&ffmpeg.Grade{Exposure: exposure}).Graded(light.luma)
-	dark := (&ffmpeg.Grade{Exposure: exposure, Top: 1}).Graded(light.luma)
+	open := (&ffmpeg.Grade{Exposure: exposure}).Graded(*luma)
+	dark := (&ffmpeg.Grade{Exposure: exposure, Top: 1}).Graded(*luma)
 
 	need := gradeTop
 	if open.Top > dark.Top {
@@ -120,7 +173,7 @@ func topFor(exposure float64, light *sourceLight) float64 {
 	need = math.Min(need, maxFittedTop) * share
 
 	if open.Mean > dark.Mean {
-		need = math.Min(need, math.Max(0, (open.Mean-reelFloor)/(open.Mean-dark.Mean)))
+		need = math.Min(need, math.Max(0, (open.Mean-floor)/(open.Mean-dark.Mean)))
 	}
 
 	return need
@@ -135,8 +188,9 @@ func roundHundredths(v float64) float64 {
 	return math.Round(v*hundredths) / hundredths
 }
 
-// gradeNote is the line «Цвет кадра» of the render log: the grade and what it gives the reel by the estimate.
-func gradeNote(grade *ffmpeg.Grade, light *sourceLight) string {
+// gradeNote is the line «Цвет кадра» of the render log: the grade and what it gives the reel by the estimate (with
+// zoomShare of it shown closer: the pieces without and with the zoom).
+func gradeNote(grade *ffmpeg.Grade, light *sourceLight, zoomShare float64) string {
 	head := fmt.Sprintf("Цвет кадра: экспозиция %.2f EV, тепло +%d, верх кадра темнее на %.0f%%", grade.Exposure,
 		grade.Warmth, grade.Top*percent)
 
@@ -147,9 +201,57 @@ func gradeNote(grade *ffmpeg.Grade, light *sourceLight) string {
 		return head + " (кадр с полями сверху и снизу — тень как задана)"
 	}
 
-	l, graded := light.luma, grade.Graded(light.luma)
-
-	return head + fmt.Sprintf(" (исходник: средняя %.0f, верх/середина/низ %.0f/%.0f/%.0f; в рилсе ожидается "+
+	l, graded := light.luma, light.reel(grade, zoomShare)
+	note := head + fmt.Sprintf(" (исходник: средняя %.0f, верх/середина/низ %.0f/%.0f/%.0f; в рилсе ожидается "+
 		"средняя %.0f, верх/середина/низ %.0f/%.0f/%.0f)", l.Mean, l.Top, l.Middle(), l.Bottom, graded.Mean,
 		graded.Top, graded.Middle(), graded.Bottom)
+
+	if zoomShare <= 0 {
+		return note
+	}
+
+	window := light.zoomed(zoomShare)
+	if window == nil {
+		return note + fmt.Sprintf("; зум на %.0f%% рилса — окно зума не измерено, тень как у кадра", zoomShare*percent)
+	}
+
+	plain, closer := grade.Graded(l), grade.Zoomed().Graded(*window)
+
+	return note + fmt.Sprintf("; зум на %.0f%% рилса: без зума верх/низ %.0f/%.0f, с зумом %.0f/%.0f, тень на кусках "+
+		"с зумом %.0f%%", zoomShare*percent, plain.Top, plain.Bottom, closer.Top, closer.Bottom,
+		grade.Zoomed().Top*percent)
 }
+
+// framingZoom is the share of the reel shown closer (a scale over 1, as the render rounds it) and the scale of the zoom
+// window measured for it: the most used of those scales (by time); 0, noZoom without such pieces.
+func framingZoom(spans []ffmpeg.FrameSpan) (share, zoom float64) {
+	total := 0.0
+	byZoom := map[float64]float64{}
+
+	for _, s := range spans {
+		total += s.End - s.Start
+
+		if z := math.Round(s.Zoom*zoomRounding) / zoomRounding; z > noZoom {
+			byZoom[z] += s.End - s.Start
+		}
+	}
+
+	zoom, closer := noZoom, 0.0
+
+	for z, d := range byZoom {
+		closer += d
+
+		if d > byZoom[zoom] || (d == byZoom[zoom] && z > zoom) {
+			zoom = z
+		}
+	}
+
+	if total <= 0 {
+		return 0, noZoom
+	}
+
+	return closer / total, zoom
+}
+
+// zoomRounding: the render rounds the scales of the framing to 0.05 (ffmpeg's zoomStep).
+const zoomRounding = 20

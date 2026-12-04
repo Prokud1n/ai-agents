@@ -136,9 +136,10 @@ func (r *Renderer) Render(ctx context.Context, data *RenderData) (*RenderResult,
 	r.warn(ctx, cut, plan)
 	r.warnInputs(ctx, plan, &info, rate)
 
-	light := lightOf(r.sourceLuma(ctx, files, &info), info.DisplayAspect())
-	grade := fitGrade(light)
-	r.log.InfoContext(ctx, "reel: the colour of the frame", "colour", gradeNote(grade, light))
+	zoomShare, zoom := framingZoom(plan.framing)
+	light := lightOf(r.sourceLuma(ctx, files, &info, zoom), info.DisplayAspect())
+	grade := fitGrade(light, zoomShare)
+	r.log.InfoContext(ctx, "reel: the colour of the frame", "colour", gradeNote(grade, light, zoomShare))
 
 	if err := prepareOut(data.Out); err != nil {
 		return nil, err
@@ -149,31 +150,33 @@ func (r *Renderer) Render(ctx context.Context, data *RenderData) (*RenderResult,
 	})
 }
 
-// sourceLuma is the luma of the source: of source.json, measured when it has none (as reel transcribe does); nil when
-// the measurement fails (the grade is the preset then, logged).
-func (r *Renderer) sourceLuma(ctx context.Context, files *sourceFiles, info *ffmpeg.MediaInfo) *Luma {
-	if files.luma != nil {
-		return files.luma
+// sourceLuma is the luma of the source: of source.json when no piece is shown closer, measured otherwise (with the
+// window of the zoom: source.json has the frame only) or when source.json has none; nil when it is not known (the grade
+// is the preset then, logged).
+func (r *Renderer) sourceLuma(
+	ctx context.Context,
+	files *sourceFiles,
+	info *ffmpeg.MediaInfo,
+	zoom float64,
+) *ffmpeg.Luma {
+	var stored *ffmpeg.Luma
+	if l := files.luma; l != nil {
+		stored = &ffmpeg.Luma{Mean: l.Mean, Top: l.Top, Bottom: l.Bottom}
 	}
 
-	if info.Duration <= 0 {
-		return nil
+	if stored != nil && zoom <= noZoom {
+		return stored
 	}
 
-	moments := make([]float64, 0, len(lumaMoments))
-	for _, share := range lumaMoments {
-		moments = append(moments, info.Duration*share)
-	}
-
-	luma, err := r.media.MeanLuma(ctx, files.source, moments, info.HDR(), noZoom)
+	luma, err := measureLuma(ctx, r.media, files.source, info, zoom)
 	if err != nil {
-		r.log.WarnContext(ctx, "reel: failed to measure the luma of the source, the colour of the frame is the preset",
-			"error", err)
+		r.log.WarnContext(ctx, "reel: failed to measure the luma of the source, the colour of the frame by source.json "+
+			"or the preset", "error", err)
 
-		return nil
+		return stored
 	}
 
-	return NewLuma(&luma)
+	return luma
 }
 
 // prepareOut creates the round directory and removes timeline.json of an earlier render: it must not stay next to a

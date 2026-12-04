@@ -37,8 +37,13 @@ const (
 	// textLuma: a pixel this bright in the dark picture is the white text.
 	textLuma = 200
 	// underHookCheck: the subtitle under the hook is read this long after it starts (it has faded in), s.
-	underHookCheck = 0.3
-	fontsDir       = "../../assets/fonts"
+	underHookCheck = 0.25
+	// selectGone: the frame and the cursor of the select animation are gone this long after the hook starts
+	// (0.95 + 0.28 + 0.44 s and their fade of 0.12 s), s.
+	selectGone = 1.85
+	// subtitleLine is the height of a line of the subtitles, px.
+	subtitleLine = 75
+	fontsDir     = "../../assets/fonts"
 )
 
 // renderWords are the words of the source (synthetic, in our own words): a pause of 0.9 s between w2 and w3.
@@ -250,12 +255,15 @@ func assertPicture(t *testing.T, path string, tl *Timeline) {
 		assert.Equal(t, p.Zoom == 1, corner.mean > textLuma, "part %d: the box out of the zoom window (%.0f)", i, corner.mean)
 	}
 
-	// W2.2: the subtitle that starts under the hook is shown at its time, under the lines of the hook, in the top 38 %.
+	// W2.2: the subtitle that starts under the hook is shown at its time, under the lines of the hook: its band (one
+	// line from the margin the document gives it) is read after the white frame and the cursor of the select animation
+	// are gone, while the hook is still shown.
 	under := tl.Subtitles[1]
-	at := min(under.ReelStart+underHookCheck, tl.Hook.ReelEnd-renderFrame)
-	require.Less(t, under.ReelStart, at)
-	assert.Greater(t, readRegion(t, path, at, region{x: 200, y: 455, w: 680, h: 275}).peak, byte(textLuma),
-		"the subtitle under the hook")
+	at := max(under.ReelStart+underHookCheck, tl.Hook.ReelStart+selectGone)
+	require.Less(t, at, tl.Hook.ReelEnd-renderFrame)
+
+	band := region{x: 140, y: underHookMargin(t, tl), w: 800, h: subtitleLine}
+	assert.Greater(t, readRegion(t, path, at, band).peak, byte(textLuma), "the subtitle under the hook")
 
 	upper := region{x: 200, y: 455, w: 680, h: 150}
 	shown := tl.Subtitles[2]
@@ -264,6 +272,33 @@ func assertPicture(t *testing.T, path string, tl *Timeline) {
 
 	quiet := (tl.Parts[2].ReelStart + tl.Parts[2].ReelEnd) / 2 // w0–w2: no subtitle
 	assert.Less(t, readRegion(t, path, quiet, upper).peak, byte(textLuma), "no text without a subtitle")
+}
+
+// underHookMargin is the top of the subtitle under the hook (Subtitles[1]) in the document of the explicit texts.
+func underHookMargin(t *testing.T, tl *Timeline) int {
+	t.Helper()
+
+	style := subtitles.ExplicitStyle()
+	sub := tl.Subtitles[1]
+	doc := subtitles.ExplicitDocument(&subtitles.ExplicitData{
+		Duration:  tl.Duration,
+		Subtitles: []subtitles.ExplicitSubtitle{{Text: sub.Text, Start: sub.ReelStart, End: sub.ReelEnd}},
+		Hook: &subtitles.ExplicitHook{
+			Lines: tl.Hook.Lines, Start: tl.Hook.ReelStart, End: tl.Hook.ReelEnd, Select: true,
+		},
+	}, &style)
+
+	_, rest, found := strings.Cut(doc, ",Main,,0,0,")
+	require.True(t, found)
+
+	value, _, found := strings.Cut(rest, ",")
+	require.True(t, found)
+
+	margin, err := strconv.Atoi(value)
+	require.NoError(t, err)
+	require.Positive(t, margin, "under the hook, not at the place of the style")
+
+	return margin
 }
 
 type region struct {

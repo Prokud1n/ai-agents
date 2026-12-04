@@ -9,7 +9,10 @@ import (
 )
 
 // testdata/plank: the full example of workflow/editor/cut.md (synthetic phrases) with realistic word times.
-const exampleDir = "testdata/plank"
+const (
+	exampleDir = "testdata/plank"
+	topicText  = "3 ОШИБКИ\nВ ПЛАНКЕ"
+)
 
 func TestValidateExample(t *testing.T) {
 	t.Parallel()
@@ -20,26 +23,43 @@ func TestValidateExample(t *testing.T) {
 	}{
 		{name: "hook", cut: func(*Cut) {}},
 		{
+			// The hook after the teaser is the topic, word for word the phrase w4–w11: its subtitles may go.
 			name: "teaser from the end with the subtitles of both parts",
 			cut: func(c *Cut) {
 				c.Opening = Opening{
 					Variant: TeaserOpeningVariant,
 					Teaser:  &Span{From: "w43", To: "w48"},
-					Hook:    &Hook{Lines: []string{"3 ОШИБКИ В ПЛАНКЕ"}, Until: w11, Animation: SelectBoxHookAnimation, Zoom: 1},
+					Hook: &Hook{
+						Lines: []string{"3 ОШИБКИ В ПЛАНКЕ,", "КОТОРЫЕ ДЕЛАЮТ ПОЧТИ ВСЕ"}, Until: w11,
+						Animation: SelectBoxHookAnimation, Zoom: 1,
+					},
 				}
 
-				teaser := c.Subtitles[6]
+				teaser := c.Subtitles[7]
 				teaser.Part = TeaserSubtitlePart
-				c.Subtitles = append([]Subtitle{teaser}, c.Subtitles...)
-				c.Subtitles[7].Part = MainSubtitlePart
+				c.Subtitles = append([]Subtitle{teaser}, c.Subtitles[2:]...)
+				c.Subtitles[6].Part = MainSubtitlePart
 			},
 		},
 		{
 			name: "the hook without lines, the topic right after it",
 			cut: func(c *Cut) {
-				c.Opening.Hook = &Hook{Lines: []string{}, Until: "w9", Animation: NoneHookAnimation, Zoom: 1.3}
-				c.Titles = append([]Title{{Text: "3 ОШИБКИ\nВ ПЛАНКЕ", Kind: TopicTitleKind, At: "w10", Until: w11}},
-					c.Titles...)
+				c.Opening.Hook = &Hook{Lines: []string{}, Until: "w7", Animation: NoneHookAnimation, Zoom: 1.3}
+				c.Titles[0].At = "w17"
+				c.Titles = append([]Title{{Text: topicText, Kind: TopicTitleKind, At: "w8", Until: "w16"}}, c.Titles...)
+			},
+		},
+		{
+			// The trainer asked for no text with the teaser: no coloured hook, the topic a title.
+			name: "teaser without the coloured hook, the topic a title",
+			cut: func(c *Cut) {
+				c.Opening = Opening{
+					Variant: TeaserOpeningVariant,
+					Teaser:  &Span{From: "w43", To: "w48"},
+					Hook:    &Hook{Lines: []string{}, Until: "w7", Animation: NoneHookAnimation, Zoom: 1},
+				}
+				c.Titles[0].At = "w17"
+				c.Titles = append([]Title{{Text: topicText, Kind: TopicTitleKind, At: "w8", Until: "w16"}}, c.Titles...)
 			},
 		},
 	}

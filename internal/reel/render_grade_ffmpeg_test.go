@@ -12,14 +12,15 @@ import (
 	"github.com/Prokud1n/ai-agents/internal/providers/whisper"
 )
 
-// renderGradeCut: no hook text, no subtitles nor titles — nothing drawn over the thirds of the frame but the top line.
+// renderGradeCut: no hook text, no subtitles nor titles — nothing drawn over the thirds of the frame but the top line;
+// the second segment closer (its shadow of the top by the zoom window).
 const renderGradeCut = `{
   "version": 1,
   "opening": {
     "variant": "hook",
     "hook": {"lines": [], "until": "w1", "animation": "none", "speed_lines": false, "zoom": 1.0}
   },
-  "segments": [{"from": "w0", "to": "w8", "zoom": 1.0}],
+  "segments": [{"from": "w0", "to": "w4", "zoom": 1.0}, {"from": "w5", "to": "w8", "zoom": 1.3}],
   "subtitles": [],
   "subtitle_reveal": "phrase",
   "titles": []
@@ -75,10 +76,12 @@ func TestRenderGradeWithFFmpeg(t *testing.T) {
 	requireFFmpeg(t)
 
 	result, video := renderSyntheticOf(t, renderGradeCut, generateLightSource)
-	at := result.Timeline.Duration / 2
 
-	top, bottom := readRegion(t, video, at, upperThird).mean, readRegion(t, video, at, lowerThird).mean
-	t.Logf("the reel: the upper third %.1f, the lower %.1f", top, bottom)
-	assert.Less(t, top, bottom-gradeTopGap, "the top darker than the bottom")
-	assert.Less(t, top, 120.0, "the light wall in shadow")
+	for _, p := range result.Timeline.Parts {
+		at := (p.ReelStart + p.ReelEnd) / 2
+		top, bottom := readRegion(t, video, at, upperThird).mean, readRegion(t, video, at, lowerThird).mean
+		t.Logf("the reel at zoom %.1f: the upper third %.1f, the lower %.1f", p.Zoom, top, bottom)
+		assert.Less(t, top, bottom-gradeTopGap, "the top darker than the bottom at zoom %.1f", p.Zoom)
+		assert.Less(t, top, 120.0, "the light wall in shadow")
+	}
 }

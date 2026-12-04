@@ -49,6 +49,15 @@ func TestFramingInCutGraph(t *testing.T) {
 	assert.Less(t, zoomAt, gradeAt, "the scale before the grade")
 	assert.Less(t, gradeAt, grayAt, "black and white after the warmth")
 
+	// W2.2: a shadow of the top of its own over the spans shown closer.
+	shaded := *cut
+	shaded.Grade = &Grade{Warmth: 2, Top: 0.3, ZoomTop: new(0.5)}
+
+	graph, err = cutPictureGraph(&shaded, 1080, 1920)
+	require.NoError(t, err)
+	assert.Contains(t, graph, ":enable='not(gte(t,0.983333)*lt(t,3.983333))'", "the frame's shadow off the zoomed span")
+	assert.Contains(t, graph, ":enable='gte(t,0.983333)*lt(t,3.983333)'", "the zoomed pieces' shadow over it")
+
 	tests := []struct {
 		name    string
 		framing []FrameSpan

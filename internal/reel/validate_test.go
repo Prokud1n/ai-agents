@@ -20,6 +20,7 @@ const (
 	w5, w6, w12, w31, w32   = "w5", "w6", "w12", "w31", "w32"
 	w20, w25, w29, w30, w33 = "w20", "w25", "w29", "w30", "w33"
 	w11                     = "w11"
+	topicTitle              = "ТЕМА"
 
 	testWords     = 40
 	testWordStep  = 0.6
@@ -158,7 +159,7 @@ func TestValidate(t *testing.T) {
 			name: "topic not first, two topics",
 			cut: func(c *Cut) {
 				c.Titles = []Title{
-					{Text: "ТЕМА", Kind: TopicTitleKind, At: w5, Until: w6},
+					{Text: topicTitle, Kind: TopicTitleKind, At: w5, Until: w9},
 					{Text: "РАЗДЕЛ 1", Kind: SectionTitleKind, At: w20, Until: w25},
 					{Text: "ТЕМА 2", Kind: TopicTitleKind, At: "w27", Until: UntilEnd},
 				}
@@ -181,9 +182,25 @@ func TestValidate(t *testing.T) {
 			expected: []string{"titles[0].text: 3 lines, want at most 2"},
 		},
 		{
-			name:     "topic under the hook",
-			cut:      func(c *Cut) { c.Titles[0] = Title{Text: "ТЕМА", Kind: TopicTitleKind, At: w3, Until: w9} },
-			expected: []string{"titles[0].at: w3 starts 1.8 s into the main part, during the hook (at least 2.0 s)"},
+			// It starts on a word still under the hook (1.8 s into the main part): shown from the end of the hook.
+			name: "valid topic right after the hook",
+			cut:  func(c *Cut) { c.Titles[0] = Title{Text: topicTitle, Kind: TopicTitleKind, At: w3, Until: w9} },
+		},
+		{
+			name:     "topic on the phrase of the hook",
+			cut:      func(c *Cut) { c.Titles[0] = Title{Text: topicTitle, Kind: TopicTitleKind, At: w2, Until: w9} },
+			expected: []string{"titles[0].at: w2 is not after the phrase of the hook (opening.hook.until w2)"},
+		},
+		{
+			// From the end of the hook (2.0 s) to the end of w3 (2.3 s).
+			name:     "topic shown too short",
+			cut:      func(c *Cut) { c.Titles[0] = Title{Text: topicTitle, Kind: TopicTitleKind, At: w3, Until: w3} },
+			expected: []string{"titles[0].until: the topic is shown 0.3 s after the hook, want at least 1.5 s"},
+		},
+		{
+			name:     "hook without lines and without an animation: one error",
+			cut:      func(c *Cut) { c.Opening.Hook.Lines, c.Opening.Hook.Animation = nil, "" },
+			expected: []string{`opening.hook.animation: "" is not one of`},
 		},
 		{
 			name:     "hook line too long",

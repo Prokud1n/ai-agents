@@ -531,9 +531,10 @@ func (g *cutGrid) pauseEdges(prev, w transcription.Word) (heardEnd, heardStart, 
 
 	if g.pieces {
 		// Whisper's edges are off both ways: the speech is followed to the other word, not to the middle between them.
-		heardEnd = g.levels.cutSpeechEnd(prevEnd, prev.Start+minWordSound,
+		// The quiet ending after a closure is the word's (jointEnding, W2.2), as at the edges of the piece.
+		heardEnd = g.levels.jointSpeechEnd(prevEnd, prev.Start+minWordSound,
 			min(prevEnd+speechReach, max(nextStart, prevEnd)))
-		heardStart = g.levels.cutSpeechStart(nextStart, w.End-minWordSound, max(nextStart-speechReach, heardEnd))
+		heardStart = g.levels.jointSpeechStart(nextStart, w.End-minWordSound, max(nextStart-speechReach, heardEnd))
 
 		return heardEnd, heardStart, prev.Start, w.End
 	}

@@ -406,6 +406,9 @@ func TestCompressSilencesBursts(t *testing.T) {
 	}
 }
 
+// wordWithEnding ends with a quiet fricative after a closure (the synthetic case of W2.2).
+const wordWithEnding = "подходах"
+
 func TestCutSpanQuietEndingAfterClosure(t *testing.T) {
 	t.Parallel()
 
@@ -428,7 +431,7 @@ func TestCutSpanQuietEndingAfterClosure(t *testing.T) {
 			// The live case of W2.2: the vowel of «подходах» to 1.5, 40 ms of the closure, «х» for 220 ms, silence;
 			// the removed «и» follows.
 			name:  "the tail holds the fricative after the closure",
-			words: []transcription.Word{word("раз", 0.6, 1.0), word("подходах", 1.05, 1.55), word("и", 2.3, 2.6)},
+			words: []transcription.Word{word("раз", 0.6, 1.0), word(wordWithEnding, 1.05, 1.55), word("и", 2.3, 2.6)},
 			from:  0, to: 1,
 			sound: cleanSound(4, [3]float64{0.6, 1.0, cleanSpeech}, [3]float64{1.05, 1.5, cleanSpeech},
 				[3]float64{1.5, 1.54, closure}, [3]float64{1.54, 1.76, fricative}, [3]float64{2.3, 2.6, cleanSpeech}),
@@ -442,7 +445,7 @@ func TestCutSpanQuietEndingAfterClosure(t *testing.T) {
 		},
 		{
 			name:  "a closure longer than the hole ends the sound",
-			words: []transcription.Word{word("раз", 0.6, 1.0), word("подходах", 1.05, 1.5), word("и", 2.3, 2.6)},
+			words: []transcription.Word{word("раз", 0.6, 1.0), word(wordWithEnding, 1.05, 1.5), word("и", 2.3, 2.6)},
 			from:  0, to: 1,
 			sound: cleanSound(4, [3]float64{0.6, 1.0, cleanSpeech}, [3]float64{1.05, 1.5, cleanSpeech},
 				[3]float64{1.5, 1.6, closure}, [3]float64{1.6, 1.82, fricative}, [3]float64{2.3, 2.6, cleanSpeech}),
@@ -467,6 +470,24 @@ func TestCutSpanQuietEndingAfterClosure(t *testing.T) {
 				assert.GreaterOrEqual(t, start, 1.26-defaultPadBefore-1/testFPS-1e-3, "not into the silence")
 			},
 		},
+		{
+			// Inside the piece: «подходах», the closure, «х», then a pause of 0.8 s before «два» — the pause is compressed
+			// after «х», not after the vowel (measure counts «х» as sound too).
+			name: "a pause inside the piece keeps the fricative after the closure",
+			words: []transcription.Word{
+				word("раз", 0.6, 1.0), word(wordWithEnding, 1.05, 1.55), word("два", 2.56, 2.9), word("три", 3.0, 3.4),
+			},
+			from: 0, to: 3,
+			sound: cleanSound(4, [3]float64{0.6, 1.0, cleanSpeech}, [3]float64{1.05, 1.5, cleanSpeech},
+				[3]float64{1.5, 1.54, closure}, [3]float64{1.54, 1.76, fricative}, [3]float64{2.56, 2.9, cleanSpeech},
+				[3]float64{3.0, 3.4, cleanSpeech}),
+			check: func(t *testing.T, keep []Interval) {
+				t.Helper()
+				require.Len(t, keep, 2, "the pause compressed: %v", keep)
+				assert.GreaterOrEqual(t, keep[0].End, 1.76+tailMin-1e-3, "«х» kept before the cut")
+				assert.LessOrEqual(t, keep[0].End, 1.76+tailMax+1e-3)
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -479,6 +500,55 @@ func TestCutSpanQuietEndingAfterClosure(t *testing.T) {
 			}))
 		})
 	}
+}
+
+// TestJointEndingNotIntoRemoved: the quiet ending held over a closure never reaches past the border of the sound of the
+// removed word (removedBorder): a removed word starting quietly (-51 dB) right after the closure of the kept one stays
+// out of the tail; the mirror — a removed word ending quietly right before the closure of the kept one — out of the
+// lead.
+func TestJointEndingNotIntoRemoved(t *testing.T) {
+	t.Parallel()
+
+	const (
+		closure = -70.0
+		quiet   = -51.0
+	)
+
+	reel := SpeechOptions{BelowLoud: reelBelow}
+
+	t.Run("the tail", func(t *testing.T) {
+		t.Parallel()
+
+		// «раз» to 1.5, the closure 1.5–1.54, the removed «и» quiet 1.54–1.7, loud 1.7–2.0 (Whisper: 1.6–2.0).
+		words := []transcription.Word{word("ну", 0.5, 0.9), word("раз", 1.0, 1.5), word("и", 1.6, 2.0)}
+		sound := cleanSound(4, [3]float64{0.5, 0.9, cleanSpeech}, [3]float64{1.0, 1.5, cleanSpeech},
+			[3]float64{1.5, 1.54, closure}, [3]float64{1.54, 1.7, quiet}, [3]float64{1.7, 2.0, cleanSpeech})
+		border := newSpeechLevelsWith(sound, reel).removedBorder(words[2].Start, words[1].End, backward)
+
+		keep := CutSpan(&SpanData{
+			Words: words, From: 0, To: 1, Levels: sound, Duration: 4, FrameRate: testFPS, MaxPause: 0.3, Speech: reel,
+		})
+		require.NotEmpty(t, keep)
+		assert.LessOrEqual(t, keep[len(keep)-1].End, border+1e-3, "not into the removed word")
+		assert.GreaterOrEqual(t, keep[len(keep)-1].End, 1.5-1e-3, "the kept word whole")
+	})
+
+	t.Run("the lead", func(t *testing.T) {
+		t.Parallel()
+
+		// The removed «ну» loud 0.5–0.8, quiet 0.8–0.96 (Whisper: 0.5–0.9), the closure 0.96–1.0, «раз» from 1.0.
+		words := []transcription.Word{word("ну", 0.5, 0.9), word("раз", 1.0, 1.5), word("два", 1.6, 2.0)}
+		sound := cleanSound(4, [3]float64{0.5, 0.8, cleanSpeech}, [3]float64{0.8, 0.96, quiet},
+			[3]float64{0.96, 1.0, closure}, [3]float64{1.0, 1.5, cleanSpeech}, [3]float64{1.6, 2.0, cleanSpeech})
+		border := newSpeechLevelsWith(sound, reel).removedBorder(words[0].End, words[1].Start, forward)
+
+		keep := CutSpan(&SpanData{
+			Words: words, From: 1, To: 2, Levels: sound, Duration: 4, FrameRate: testFPS, MaxPause: 0.3, Speech: reel,
+		})
+		require.NotEmpty(t, keep)
+		assert.GreaterOrEqual(t, keep[0].Start, border-1e-3, "not into the removed word")
+		assert.LessOrEqual(t, keep[0].Start, 1.0+1e-3, "the kept word whole")
+	})
 }
 
 func TestJointEnding(t *testing.T) {

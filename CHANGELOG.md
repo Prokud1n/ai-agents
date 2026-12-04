@@ -13,11 +13,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`animation: none`, no speed lines), the zoom and the time of the hook stay; a new title `kind: topic` (at most one,
   the first of the titles, up to 3 lines) is drawn as large as the hook with its shadow, still, the subtitles under it.
   The subtitles under the hook are shown at their time under its lines (`under_hook: below`), the hook moved up and made
-  smaller when it and two lines of subtitles do not fit the top 38 % of the frame. The hook of `reel render` is 25 %
+  smaller when it and two lines of subtitles do not fit the top 38 % of the frame (a hook or a topic alone stays there
+  too, over the face); a topic may start on a word under the hook — shown from the end of the hook, at least 1.5 s. The hook of `reel render` is 25 %
   larger (its lines up to 90 % of the width, the width of Fira measured as libass draws it) with a dark soft shadow; the
   speed lines stay off the face. The colour of the frame is fitted to the luma of the source (`source.json`) as the
   product's grade does: a light wall over a darker bottom comes out with the top about 16 levels darker than the bottom
-  (the trainer's 78 / 124 / 94), the line «Цвет кадра» goes to the render log.
+  (the trainer's 78 / 124 / 94), the pieces shown closer get a shadow of their own by the zoom window (as the product's
+  T3.30), the line «Цвет кадра» with the share of the zoom goes to the render log.
 - Animations of `reel render` (W1.5): the `typewriter` hook is typed letter by letter with the cursor «|» (all of it in
   min(1.2 s, 60 % of the hook), the letters never move, then the cursor blinks until the hook goes); `speed_lines: true`
   draws white comic speed lines from the edges of the frame over the first second of the hook, clear of the hook and
@@ -660,8 +662,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   transparent than the style (seen at about 55 %, were 65 % — almost unseen on a light wall); a subtitle starting under
   the hook is no longer shifted to its end or hidden (`under_hook` `shifted`/`hidden` are gone). At a joint of a reel the
   quiet ending of a word after a short closure (up to 60 ms, over the ending level, up to 0.3 s) stays in the piece
-  (the final «х» of a word was cut off), and so does a quiet start before a short hole; `reel measure` does not count
-  it as a pause.
+  (the final «х» of a word was cut off), and so does a quiet start before a short hole, also at a pause compressed
+  inside a piece, never into the removed word; `reel measure` does not count it as a pause.
 - The jump-cut zoom is stronger and hides the joints as the trainer does it (T3.25): `MEDIA_WORKER_ZOOM` defaults to
   30 % (1.3×, at most 40), the framing changes at every second joint and always at the joint where a section starts
   (its question); the decisions log tells how many joints change the framing and the colour of the draft.

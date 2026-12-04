@@ -38,6 +38,8 @@ func TestSpeedLinesGeometry(t *testing.T) {
 
 			for set := range 13 { // the sets of a second
 				wedges := lines.wedges(set)
+				// At least 8 of 20: the wedges towards the face (the middle of the frame under the hook) are not drawn
+				// (W2.2; 12 before it).
 				assert.GreaterOrEqual(t, len(wedges), 8, "set %d", set)
 				assert.LessOrEqual(t, len(wedges), 20, "set %d", set)
 

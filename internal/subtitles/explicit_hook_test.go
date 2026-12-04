@@ -61,6 +61,22 @@ func TestExplicitHookBlock(t *testing.T) {
 	}
 }
 
+// TestExplicitBlockOverFace: a hook or a topic of three lines without subtitles stays in the top 38 % too (W2.2).
+func TestExplicitBlockOverFace(t *testing.T) {
+	t.Parallel()
+
+	style := ExplicitStyle()
+	lines := []string{"ОЧЕНЬ ДЛИННЫЙ ХУК ИЗ", "ТРЁХ СТРОК ЧТОБЫ", "ЗАНЯТЬ ВСЮ ШИРИНУ"}
+
+	hook := explicitHookBlock(&ExplicitHook{Lines: lines, Start: 1, End: 3, Select: true}, nil, &style)
+	require.NotNil(t, hook)
+	assert.LessOrEqual(t, hook.bottom(&style), explicitTextBottom*FrameHeight+1, "the hook")
+
+	topic := titlePlaceOf(ExplicitTitle{Text: strings.Join(lines, "\n"), Start: 4, End: 6, Topic: true}, nil, &style)
+	require.NotNil(t, topic.topic)
+	assert.LessOrEqual(t, topic.topic.bottom(&style), explicitTextBottom*FrameHeight+1, "the topic")
+}
+
 func TestExplicitHookBlockAlone(t *testing.T) {
 	t.Parallel()
 

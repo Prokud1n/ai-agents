@@ -250,6 +250,11 @@ func TestScanSubtitleUnderHook(t *testing.T) {
 		{Index: 0, Lag: 0.05, Onset: WhisperOnsetSource, Shown: 1.25, UnderHook: BelowUnderHook},
 		{Index: 1, Lag: 0.1, Onset: WhisperOnsetSource, Shown: 1.3},
 	}, got)
+
+	// A timeline of before W2.2: the hidden subtitle is not shown, no lag.
+	tl.Subtitles[0].UnderHook = hiddenUnderHook
+	got = (&soundScan{}).subtitles(tl, roundCut())
+	assert.Equal(t, MeasureSubtitle{Index: 0, Onset: NoOnsetSource, UnderHook: hiddenUnderHook}, got[0])
 }
 
 func TestSameSourceCaption(t *testing.T) {

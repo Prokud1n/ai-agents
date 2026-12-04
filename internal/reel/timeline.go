@@ -83,6 +83,9 @@ type UnderHook string
 // never shifted to the end of the hook nor hidden under it any more).
 const BelowUnderHook UnderHook = "below"
 
+// hiddenUnderHook is what timeline.json of before W2.2 says of a subtitle the hook hid: measure keeps it not shown.
+const hiddenUnderHook UnderHook = "hidden"
+
 // TimelineTitle is when a title of cut.json (Index) is shown.
 type TimelineTitle struct {
 	Index     int       `json:"index"`
