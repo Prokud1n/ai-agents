@@ -2,6 +2,9 @@
 
 Инструкции для любых AI-агентов (Claude Code, Codex, Cursor, Copilot и т.д.), которые пишут код в этом репозитории.
 
+Что это за продукт, где он сейчас и где какая документация — [docs/README.md](docs/README.md); монтаж рилс
+(workflow агентов `/reel`) — [docs/EDITOR-WORKFLOW.md](docs/EDITOR-WORKFLOW.md); архитектура кода — [CLAUDE.md](CLAUDE.md).
+
 ## Код-стайл — обязателен
 
 Перед тем как писать код, прочитай [CODE_STYLE.md](CODE_STYLE.md) и следуй ему. Это не рекомендации, а правила проекта:

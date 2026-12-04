@@ -2,7 +2,8 @@
 
 Пошаговая установка с нуля на macOS (Docker Desktop) и на Linux-VPS, справочник переменных `.env`
 и сквозная проверка `make m0-check`, которая за один проход проверяет все «кирпичи»: стек, LLM, базу знаний,
-транскрипцию и Telegram Bot API.
+транскрипцию и Telegram Bot API. Карта остальной документации — [README.md](README.md); монтаж рилс (`make reel`,
+`/reel`) — [EDITOR-WORKFLOW.md](EDITOR-WORKFLOW.md).
 
 ## 1. Требования
 
