@@ -27,11 +27,11 @@ func TestExplicitHookBlock(t *testing.T) {
 
 	style := ExplicitStyle()
 	hooks := map[string][]string{
-		"one line":    {"3 ОШИБКИ"},
-		"two lines":   {"3 ОШИБКИ В ПЛАНКЕ,", "КОТОРЫЕ ДЕЛАЮТ ВСЕ"},
-		"three lines": {"ОЧЕНЬ ДЛИННЫЙ ХУК ИЗ", "ТРЁХ СТРОК ЧТОБЫ", "ЗАНЯТЬ ВСЮ ШИРИНУ"},
+		"a hook of 1 line":  {"3 ОШИБКИ"},
+		"a hook of 2 lines": {"3 ОШИБКИ В ПЛАНКЕ,", "КОТОРЫЕ ДЕЛАЮТ ВСЕ"},
+		"a hook of 3 lines": {"ОЧЕНЬ ДЛИННЫЙ ХУК ИЗ", "ТРЁХ СТРОК ЧТОБЫ", "ЗАНЯТЬ ВСЮ ШИРИНУ"},
 	}
-	subs := map[string]string{"one line": "под хуком", "two lines": "под хуком\nв две строки"}
+	subs := map[string]string{"1 line": "под хуком", "2 lines": "под хуком\nв две строки"}
 
 	limit := explicitTextBottom * FrameHeight
 

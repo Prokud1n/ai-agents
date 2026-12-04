@@ -271,7 +271,7 @@ func TestSubtitleTimes(t *testing.T) {
 func TestUnderHook(t *testing.T) {
 	t.Parallel()
 
-	hook := &TimelineHook{ReelStart: 2, ReelEnd: 4, Lines: []string{"ХУК"}}
+	hook := &TimelineHook{ReelStart: 2, ReelEnd: 4, Lines: []string{hookText}}
 
 	tests := []struct {
 		name     string

@@ -25,7 +25,7 @@ func TestValidateExample(t *testing.T) {
 				c.Opening = Opening{
 					Variant: TeaserOpeningVariant,
 					Teaser:  &Span{From: "w43", To: "w48"},
-					Hook:    &Hook{Lines: []string{"3 ОШИБКИ В ПЛАНКЕ"}, Until: "w11", Animation: SelectBoxHookAnimation, Zoom: 1},
+					Hook:    &Hook{Lines: []string{"3 ОШИБКИ В ПЛАНКЕ"}, Until: w11, Animation: SelectBoxHookAnimation, Zoom: 1},
 				}
 
 				teaser := c.Subtitles[6]
@@ -38,7 +38,7 @@ func TestValidateExample(t *testing.T) {
 			name: "the hook without lines, the topic right after it",
 			cut: func(c *Cut) {
 				c.Opening.Hook = &Hook{Lines: []string{}, Until: "w9", Animation: NoneHookAnimation, Zoom: 1.3}
-				c.Titles = append([]Title{{Text: "3 ОШИБКИ\nВ ПЛАНКЕ", Kind: TopicTitleKind, At: "w10", Until: "w11"}},
+				c.Titles = append([]Title{{Text: "3 ОШИБКИ\nВ ПЛАНКЕ", Kind: TopicTitleKind, At: "w10", Until: w11}},
 					c.Titles...)
 			},
 		},

@@ -19,6 +19,7 @@ const (
 	w0, w2, w3, w4, w9      = "w0", "w2", "w3", "w4", "w9"
 	w5, w6, w12, w31, w32   = "w5", "w6", "w12", "w31", "w32"
 	w20, w25, w29, w30, w33 = "w20", "w25", "w29", "w30", "w33"
+	w11                     = "w11"
 
 	testWords     = 40
 	testWordStep  = 0.6
@@ -256,7 +257,7 @@ func TestValidate(t *testing.T) {
 		},
 		{
 			name:     "segments overlap",
-			cut:      func(c *Cut) { c.Segments = append(c.Segments, CutSegment{From: "w8", To: "w11", Zoom: 1}) },
+			cut:      func(c *Cut) { c.Segments = append(c.Segments, CutSegment{From: "w8", To: w11, Zoom: 1}) },
 			expected: []string{"segments[2]: overlaps segments[0] (w0..w9)"},
 		},
 		{
