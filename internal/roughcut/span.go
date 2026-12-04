@@ -177,10 +177,17 @@ func (g *cutGrid) compressSilences(keep []Interval, words []transcription.Word, 
 	return roundIntervals(out)
 }
 
-// silenceCut is the cut [end, next) of a silence s heard longer than maxPause: ok false otherwise.
+// silenceCut is the cut [end, next) of a silence s heard longer than maxPause (without the quiet endings of the speech
+// on its sides): ok false otherwise.
 func (g *cutGrid) silenceCut(s Interval, maxPause float64) (end, next float64, ok bool) {
-	heardEnd := g.levels.withEnding(s.Start, s.End, forward)
-	heardStart := g.levels.withEnding(s.End, heardEnd, backward)
+	ending := g.levels.withEnding
+	if g.pieces {
+		// The quiet ending after a closure stays with the speech inside a piece of a reel too (jointEnding, W2.2).
+		ending = g.levels.jointEnding
+	}
+
+	heardEnd := ending(s.Start, s.End, forward)
+	heardStart := ending(s.End, heardEnd, backward)
 
 	if heardStart-heardEnd <= maxPause {
 		return 0, 0, false

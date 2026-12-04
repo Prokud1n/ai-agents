@@ -58,18 +58,21 @@ type ExplicitSubtitle struct {
 }
 
 // ExplicitTitle is a heading (the Section style) shown from Start to End above the place of the subtitles, or below
-// it with Below; "\n" breaks a line.
+// it with Below; "\n" breaks a line. A Topic is drawn as the hook (its font, size and soft shadow, still, fading in and
+// out) at its place, the subtitles shown with it under its lines (W2.2).
 type ExplicitTitle struct {
 	Text  string
 	Start float64
 	End   float64
 	Below bool
+	Topic bool
 }
 
 // ExplicitHook is the hook title of the Lines (the hook's style, the lines as they are) from Start to End: with
 // Select it appears by the select animation, with Typewriter it is typed letter by letter (typewriterEvents),
 // otherwise it fades in and out at its place. SpeedLines draws the speed lines over the frame at its start
-// (speedLineEvents).
+// (speedLineEvents). No Lines: nothing is drawn, the subtitles keep their place. The subtitles shown with the lines
+// stand under them (explicitHookBlock).
 type ExplicitHook struct {
 	Lines      []string
 	Start      float64
@@ -85,7 +88,7 @@ func (s *Service) BurnExplicit(ctx context.Context, data *ExplicitData) (*BurnRe
 		return nil, fmt.Errorf("failed to burn subtitles: %w", ErrEmptyPath)
 	}
 
-	style := DefaultStyle()
+	style := ExplicitStyle()
 
 	report, err := s.burn(ctx, &burnJob{
 		ass: ExplicitDocument(data, &style), video: data.VideoPath, output: data.OutputPath, shade: shade(&style),
@@ -115,12 +118,14 @@ func ExplicitDocument(data *ExplicitData, style *Style) string {
 		places = append(places, titlePlaceOf(t, data.Subtitles, style))
 	}
 
+	hook := explicitHookBlock(data.Hook, data.Subtitles, style)
+
 	writeHeader(&b, style, false)
-	writeExplicitSubtitles(&b, data, places, style)
+	writeExplicitSubtitles(&b, data, places, hook, style)
 	b.WriteString(explicitTitleEvents(data.Titles, places, style))
 
-	if data.Hook != nil {
-		b.WriteString(explicitHookEvents(data.Hook, style))
+	if hook != nil {
+		b.WriteString(explicitHookEvents(data.Hook, hook, style))
 	}
 
 	if data.Camera != nil {
@@ -134,9 +139,16 @@ func ExplicitDocument(data *ExplicitData, style *Style) string {
 }
 
 // writeExplicitSubtitles writes the subtitles in the Main style at its place (lower under a heading above them that
-// takes their place: titlePlace.subtitles): the lines as they are (escaped, never wrapped: \q2), a line longer than
-// layout.max_line_chars squeezed, a fade in after a gap (or every one with FadeEvery).
-func writeExplicitSubtitles(b *strings.Builder, data *ExplicitData, places []titlePlace, style *Style) {
+// takes their place: titlePlace.subtitles, and under the hook shown with them: textBlock.subtitles): the lines as they
+// are (escaped, never wrapped: \q2), a line longer than layout.max_line_chars squeezed, a fade in after a gap (or
+// every one with FadeEvery).
+func writeExplicitSubtitles(
+	b *strings.Builder,
+	data *ExplicitData,
+	places []titlePlace,
+	hook *textBlock,
+	style *Style,
+) {
 	prevEnd := math.Inf(-1)
 
 	for _, sub := range data.Subtitles {
@@ -155,6 +167,10 @@ func writeExplicitSubtitles(b *strings.Builder, data *ExplicitData, places []tit
 			if t.Start < sub.End && sub.Start < t.End {
 				margin = max(margin, places[i].subtitles)
 			}
+		}
+
+		if hook != nil && data.Hook.Start < sub.End && sub.Start < data.Hook.End {
+			margin = max(margin, hook.subtitles)
 		}
 
 		text := explicitLines(sub.Text, style.lineChars())
@@ -191,9 +207,11 @@ func writeLines(text string, maxChars int, write func(line string) string) strin
 	return strings.Join(out, assLineBreak)
 }
 
-// titlePlace is where a heading stands: its top, px, and the margin of the subtitles shown with it (0: the style's).
+// titlePlace is where a heading stands: its top, px, and the margin of the subtitles shown with it (0: the style's);
+// topic — the place of a topic title (topicBlock).
 type titlePlace struct {
 	top, subtitles int
+	topic          *textBlock
 }
 
 // titlePlaceOf places a heading clear of the top line and the subtitles. Above them its bottom is where the style's
@@ -202,6 +220,13 @@ type titlePlace struct {
 // between them. Below them its top is hook.gap under the subtitles shown with it (their lines as they are, one
 // without any).
 func titlePlaceOf(t ExplicitTitle, subs []ExplicitSubtitle, style *Style) titlePlace {
+	if t.Topic {
+		block := topicBlock(t, subs, style)
+
+		return titlePlace{top: int(block.sel.center.y - blockHeight(len(block.lines), block.sel.scale, style)/2),
+			subtitles: block.subtitles, topic: block}
+	}
+
 	c, l := &style.Section, &style.Layout
 	height := titleHeight(lineCount(t.Text), c.Size)
 
@@ -261,6 +286,12 @@ func explicitTitleEvents(titles []ExplicitTitle, places []titlePlace, style *Sty
 			continue
 		}
 
+		if places[i].topic != nil {
+			b.WriteString(topicEvents(t, places[i].topic, style))
+
+			continue
+		}
+
 		fade := min(c.Fade, int((t.End-t.Start)*millisPerSecond)/2)
 
 		fmt.Fprintf(&b, "Dialogue: %d,%s,%s,%s,,0,0,0,,{\\an%d\\pos(%d,%d)\\q2%s}%s\n", hookLayer, formatTime(t.Start),
@@ -271,47 +302,31 @@ func explicitTitleEvents(titles []ExplicitTitle, places []titlePlace, style *Sty
 	return b.String()
 }
 
-// explicitHookEvents are the hook of the lines: the select animation, the typewriter, or the hook still at the place
-// where the animation ends (its center and scale), fading in and out; the speed lines under it.
-func explicitHookEvents(h *ExplicitHook, style *Style) string {
-	words, lines := hookLineWords(h.Lines)
-	if len(words) == 0 || h.End <= h.Start {
-		return ""
-	}
-
-	sel := selectionOf(words, lines, style)
-	if h.Typewriter && !h.Select {
-		// The lines of the typewriter hold two cursors each: the scale fits them too.
-		sel = selectionOf(cursorWords(words, lines), lines, style)
-	}
-
+// explicitHookEvents are the hook of the lines at the place of its block: the select animation, the typewriter, or the
+// hook still at the place where the animation ends (its center and scale), fading in and out; each with its soft
+// shadow under it (a dark blurred copy of the text, moved down and right); the speed lines under them.
+func explicitHookEvents(h *ExplicitHook, block *textBlock, style *Style) string {
 	speed := ""
 	if h.SpeedLines {
-		speed = speedLineEvents(h, &sel)
+		speed = speedLineEvents(h, &block.sel)
 	}
+
+	shadow, look := shadowStyle(style), shadowTags()
+	sel, shifted := block.sel, block.sel.shifted()
 
 	switch {
 	case h.Select:
-		return speed + selectEventsOf(words, lines, selectTimesFrom(h.Start, h.End, style), style)
+		tm := selectTimesFrom(h.Start, h.End, style)
+
+		return speed + selectEventsAt(&selectHook{words: block.words, lines: block.lines, sel: shifted, tm: tm,
+			look: look}, shadow) + selectEventsAt(&selectHook{words: block.words, lines: block.lines, sel: sel, tm: tm,
+			frame: true}, style)
 	case h.Typewriter:
-		return speed + typewriterEvents(h, words, lines, &sel, style)
+		return speed + typewriterEventsWith(h, block.words, block.lines, &shifted, shadow, look) +
+			typewriterEvents(h, block.words, block.lines, &sel, style)
 	}
 
-	fade := min(style.Hook.Fade, int((h.End-h.Start)*millisPerSecond)/2)
-
-	var text strings.Builder
-
-	for i, line := range lines {
-		if i > 0 {
-			text.WriteString(assLineBreak)
-		}
-
-		writeHookWords(&text, words, line, [2]int{}, &style.Hook)
-	}
-
-	return speed + fmt.Sprintf("Dialogue: %d,%s,%s,%s,,0,0,0,,{\\an5%s%s%s}%s\n", hookLayer, formatTime(h.Start),
-		formatTime(h.End), hookStyleName, placeTags(sel.center, sel.center, 0), scaleTags(float64(sel.scale)),
-		fadTag(fade, fade), text.String())
+	return speed + stillEvents(block, h.Start, h.End, style.Hook.Fade, style)
 }
 
 // hookLineWords are the words of the lines and every line as [from, to) of them; empty lines are skipped.

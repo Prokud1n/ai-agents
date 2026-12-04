@@ -238,17 +238,23 @@ func TestScanSubtitleUnderHook(t *testing.T) {
 	t.Parallel()
 
 	tl := roundTimeline()
+	// W2.2: a subtitle under the hook is shown at its time — its lag is that of any subtitle, the field goes on.
 	tl.Subtitles = []TimelineSubtitle{
-		{Index: 0, ReelStart: 2, ReelEnd: 2, UnderHook: HiddenUnderHook},
-		{Index: 1, ReelStart: 2.3, ReelEnd: 3.6, UnderHook: ShiftedUnderHook},
+		{Index: 0, ReelStart: 0.25, ReelEnd: 1.5, UnderHook: BelowUnderHook},
+		{Index: 1, ReelStart: 2.3, ReelEnd: 3.6},
 	}
 
 	got := (&soundScan{}).subtitles(tl, roundCut())
 
 	assert.Equal(t, []MeasureSubtitle{
-		{Index: 0, Onset: NoOnsetSource, UnderHook: HiddenUnderHook},
-		{Index: 1, Lag: 0.1, Onset: WhisperOnsetSource, Shown: 1.3, UnderHook: ShiftedUnderHook},
+		{Index: 0, Lag: 0.05, Onset: WhisperOnsetSource, Shown: 1.25, UnderHook: BelowUnderHook},
+		{Index: 1, Lag: 0.1, Onset: WhisperOnsetSource, Shown: 1.3},
 	}, got)
+
+	// A timeline of before W2.2: the hidden subtitle is not shown, no lag.
+	tl.Subtitles[0].UnderHook = hiddenUnderHook
+	got = (&soundScan{}).subtitles(tl, roundCut())
+	assert.Equal(t, MeasureSubtitle{Index: 0, Onset: NoOnsetSource, UnderHook: hiddenUnderHook}, got[0])
 }
 
 func TestSameSourceCaption(t *testing.T) {
@@ -258,4 +264,23 @@ func TestSameSourceCaption(t *testing.T) {
 
 	require.Len(t, got, 2)
 	assert.Equal(t, "3.00 s cut zoom before", got[0].caption)
+}
+
+func TestScanTopicLag(t *testing.T) {
+	t.Parallel()
+
+	// The topic on the second word, said under the hook (0–2 s), is shown from the end of the hook: no lag; a section
+	// there would be late by 1.1 s.
+	tl := roundTimeline()
+	tl.Titles = []TimelineTitle{{Index: 0, Kind: TopicTitleKind, Text: topicTitle, ReelStart: 2, ReelEnd: 3.6}}
+
+	cut := roundCut()
+	cut.Titles = []Title{{Text: topicTitle, Kind: TopicTitleKind, At: idW1, Until: UntilEnd}}
+
+	got := (&soundScan{}).titles(tl, cut)
+	assert.Equal(t, []MeasureTitle{{Index: 0, Lag: 0, Onset: WhisperOnsetSource}}, got)
+
+	cut.Titles[0].Kind = SectionTitleKind
+	got = (&soundScan{}).titles(tl, cut)
+	assert.Equal(t, []MeasureTitle{{Index: 0, Lag: 1.1, Onset: WhisperOnsetSource}}, got)
 }

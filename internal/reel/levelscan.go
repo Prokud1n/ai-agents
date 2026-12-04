@@ -102,7 +102,8 @@ func speechWindows(levels *ffmpeg.Levels, threshold float64, words []TimelineWor
 // FindPauses are the silences under the threshold longer than minLength inside the speech of the reel (not before its
 // first or after its last speech window). Clicks do not break a silence, and with the words of the timeline neither
 // does a burst that overlaps no word (widened by WordMargin): a breath, a noise. The quiet ending of the speech on
-// both sides of a silence (over level.Ending, at most roughcut.MaxQuietEnding) is not in it, as reel render keeps it.
+// both sides of a silence (over level.Ending, at most roughcut.MaxQuietEnding, or held over a short hole —
+// roughcut.JointEnding) is not in it, as reel render keeps it.
 func FindPauses(levels *ffmpeg.Levels, level SpeechLevel, minLength float64, words []TimelineWord) []MeasurePause {
 	if levels == nil || levels.Window <= 0 {
 		return []MeasurePause{}
@@ -138,7 +139,8 @@ func FindPauses(levels *ffmpeg.Levels, level SpeechLevel, minLength float64, wor
 
 // withoutEndings is the silence [from, to) (window indexes) without the quiet endings of the speech on its sides: the
 // windows over ending right after the speech before it and right before the speech after it, at most
-// roughcut.MaxQuietEnding of each.
+// roughcut.MaxQuietEnding of each, or, held over a short hole, roughcut.JointEnding (W2.2: reel render keeps the
+// quiet ending after a closure at a joint).
 func withoutEndings(levels *ffmpeg.Levels, ending float64, from, to int) (start, end int) {
 	most := int(math.Round(roughcut.MaxQuietEnding / levels.Window))
 	start, end = from, to
@@ -150,6 +152,9 @@ func withoutEndings(levels *ffmpeg.Levels, ending float64, from, to int) (start,
 	for end > start && to-end < most && levels.DB[end-1] > ending {
 		end--
 	}
+
+	start = max(start, min(from+roughcut.JointEnding(levels.DB, levels.Window, ending, from, 1), end))
+	end = min(end, max(to-roughcut.JointEnding(levels.DB, levels.Window, ending, to-1, -1), start))
 
 	return start, end
 }

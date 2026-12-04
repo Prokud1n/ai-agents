@@ -16,17 +16,13 @@ const (
 	SubtitleTail = 0.3
 	// MinSubtitleShown: a subtitle is shown at least this long (not into the next one).
 	MinSubtitleShown = 0.6
-	// MinShiftedShown: a subtitle shifted to the end of the hook is shown only when at least this much of it is
-	// left; less is not read — it is hidden.
-	MinShiftedShown = 0.5
 )
 
 // subtitleTimes are the times of the subtitles of a valid cut: from the start of the sound of the first word (in its
 // part of the reel) to the start of the sound of the next subtitle when it follows within SubtitleHoldGap of the end of
 // the last word, otherwise SubtitleTail after it; at least MinSubtitleShown, never into the next subtitle, the end of
-// the teaser (a subtitle of the teaser) or past the reel. Then the hook: a subtitle that starts under it starts at its
-// end (ShiftedUnderHook), one wholly under it or with less than MinShiftedShown left after it is not shown
-// (HiddenUnderHook).
+// the teaser (a subtitle of the teaser) or past the reel. A subtitle shown with the coloured lines of the hook stays at
+// its time and stands under them (BelowUnderHook).
 func subtitleTimes(cut *Cut, t *Transcript, l *reelLayout, hook *TimelineHook) []TimelineSubtitle {
 	type shown struct {
 		start, last float64
@@ -72,21 +68,15 @@ func subtitleTimes(cut *Cut, t *Transcript, l *reelLayout, hook *TimelineHook) [
 	return out
 }
 
-// underHook moves the start of a subtitle that starts under the hook to its end, or hides one wholly under it or
-// with less than MinShiftedShown left after it.
+// underHook marks a subtitle shown while the hook with its lines is: it stands under them (BelowUnderHook), at its time.
+// A hook without lines draws nothing: the subtitles keep their place.
 func underHook(s TimelineSubtitle, hook *TimelineHook) TimelineSubtitle {
-	if hook == nil || s.ReelStart >= hook.ReelEnd || s.ReelEnd <= hook.ReelStart {
+	if hook == nil || len(hook.Lines) == 0 || s.ReelStart >= hook.ReelEnd || s.ReelEnd <= hook.ReelStart {
 		return s
 	}
 
 	out := s
-	if s.ReelEnd-hook.ReelEnd < MinShiftedShown-gridEpsilon {
-		out.UnderHook = HiddenUnderHook
-
-		return out
-	}
-
-	out.ReelStart, out.UnderHook = hook.ReelEnd, ShiftedUnderHook
+	out.UnderHook = BelowUnderHook
 
 	return out
 }

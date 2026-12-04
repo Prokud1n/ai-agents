@@ -29,16 +29,18 @@ func TestExplicitDocument(t *testing.T) {
 	doc := ExplicitDocument(data, &style)
 
 	for _, want := range []string{
-		// The lines as they are, the first after a gap fades in, the next one right after it does not.
-		"Dialogue: 0,0:00:01.00,0:00:02.50,Main,,0,0,0,,{\\q2\\fad(200,0)}первая строка,\\Nвторая\n",
-		"Dialogue: 0,0:00:02.50,0:00:03.40,Main,,0,0,0,,{\\q2}сразу следом\n",
+		// The lines as they are, the first after a gap fades in, the next one right after it does not; both are shown
+		// with the hook, at their times, under its two lines (W2.2).
+		"Dialogue: 0,0:00:01.00,0:00:02.50,Main,,0,0,578,,{\\q2\\fad(200,0)}первая строка,\\Nвторая\n",
+		"Dialogue: 0,0:00:02.50,0:00:03.40,Main,,0,0,578,,{\\q2}сразу следом\n",
 		// A line longer than the style's is squeezed, not wrapped.
 		"0:00:05.00,0:00:06.00,Main,,0,0,0,,{\\q2\\fad(200,0)}{\\fscx62}очень-очень длинная строка субтитра без переноса\n",
 		// A heading of one line above the subtitles: where the style puts it; below, without subtitles: under one line.
 		"Dialogue: 2,0:00:04.00,0:00:07.00,Section,,0,0,0,,{\\an8\\pos(540,372)\\q2\\fad(150,150)}РАЗДЕЛ 1\n",
 		"Dialogue: 2,0:00:08.00,0:00:09.00,Section,,0,0,0,,{\\an8\\pos(540,554)\\q2\\fad(150,150)}ПОД\\NСТРОКОЙ\n",
-		// The hook still (not the select animation), from its start, its lines as they are.
+		// The hook still (not the select animation), from its start, its lines as they are; its soft shadow first.
 		"Dialogue: 2,0:00:01.50,0:00:04.00,Hook,,0,0,0,,{\\an5\\pos(",
+		"\\1c&H000000&\\1a&H59&\\bord0\\shad0\\blur6}ХУК В ДВЕ\\NСТРОКИ\n",
 		"}ХУК В ДВЕ\\NСТРОКИ\n",
 		"Topbar,,0,0,0,,{\\an4\\pos(60,286)\\q2}tg: test\n",
 		"0:00:00.00,0:00:12.00,Topbar",
@@ -89,8 +91,8 @@ func TestExplicitPhraseFades(t *testing.T) {
 
 	var every, gaps strings.Builder
 
-	writeExplicitSubtitles(&every, &ExplicitData{Subtitles: subs, FadeEvery: true}, nil, &style)
-	writeExplicitSubtitles(&gaps, &ExplicitData{Subtitles: subs}, nil, &style)
+	writeExplicitSubtitles(&every, &ExplicitData{Subtitles: subs, FadeEvery: true}, nil, nil, &style)
+	writeExplicitSubtitles(&gaps, &ExplicitData{Subtitles: subs}, nil, nil, &style)
 
 	assert.Equal(t, 2, strings.Count(every.String(), `\fad(`), "words: every line fades in")
 	assert.Equal(t, 1, strings.Count(gaps.String(), `\fad(`), "phrase: only after a gap")
@@ -169,4 +171,12 @@ func TestExplicitEscaping(t *testing.T) {
 	assert.Contains(t, doc, `ХУК \{c&H0000FF&\}`)
 	assert.NotContains(t, doc, `{\b1}`)
 	assert.NotContains(t, doc, `{\fs200}`)
+}
+
+func TestSelectFrameGone(t *testing.T) {
+	t.Parallel()
+
+	// 0.95 s still, 0.28 s growing, the cursor 0.44 s after: gone 1.67 s after the start, never past the end.
+	assert.InDelta(t, 3.67, SelectFrameGone(2, 5), 1e-9)
+	assert.InDelta(t, 3, SelectFrameGone(2, 3), 1e-9)
 }

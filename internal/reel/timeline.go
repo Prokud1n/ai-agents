@@ -67,8 +67,7 @@ type TimelineWord struct {
 }
 
 // TimelineSubtitle is when a subtitle of cut.json (Index) is shown: from the sound of its first word. UnderHook says
-// what the hook did to it (empty: nothing): "shifted" — it started under the hook and is shown from the hook's end,
-// "hidden" — it is wholly under the hook and not shown (its times are where it would be).
+// where the hook put it (empty: nothing): "below" — it is shown at its time under the lines of the hook.
 type TimelineSubtitle struct {
 	Index     int       `json:"index"`
 	Text      string    `json:"text"`
@@ -77,15 +76,15 @@ type TimelineSubtitle struct {
 	UnderHook UnderHook `json:"under_hook,omitempty"`
 }
 
-// UnderHook is what the hook did to a subtitle.
+// UnderHook is where the hook put a subtitle.
 type UnderHook string
 
-const (
-	// ShiftedUnderHook: the subtitle started under the hook and is shown from its end.
-	ShiftedUnderHook UnderHook = "shifted"
-	// HiddenUnderHook: the subtitle is wholly under the hook and is not shown.
-	HiddenUnderHook UnderHook = "hidden"
-)
+// BelowUnderHook: the subtitle is shown with the hook, at its time, under the hook's lines (W2.2: the subtitles are
+// never shifted to the end of the hook nor hidden under it any more).
+const BelowUnderHook UnderHook = "below"
+
+// hiddenUnderHook is what timeline.json of before W2.2 says of a subtitle the hook hid: measure keeps it not shown.
+const hiddenUnderHook UnderHook = "hidden"
 
 // TimelineTitle is when a title of cut.json (Index) is shown.
 type TimelineTitle struct {
@@ -156,8 +155,7 @@ type MeasureSubtitle struct {
 	Lag   float64     `json:"lag"`
 	Onset OnsetSource `json:"onset"`
 	Shown float64     `json:"shown"`
-	// UnderHook is timeline.json's: shifted — shown from the end of the hook (the lag is the hook's), hidden — not shown
-	// (no lag: onset none, lag and shown 0).
+	// UnderHook is timeline.json's: below — shown at its time under the hook (the lag as of any subtitle).
 	UnderHook UnderHook `json:"under_hook,omitempty"`
 }
 

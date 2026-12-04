@@ -36,7 +36,11 @@ const (
 	greyChroma = 4.0
 	// textLuma: a pixel this bright in the dark picture is the white text.
 	textLuma = 200
-	fontsDir = "../../assets/fonts"
+	// underHookCheck: the subtitle under the hook is read this long after it starts (it has faded in), s.
+	underHookCheck = 0.25
+	// subtitleLine is the height of a line of the subtitles, px.
+	subtitleLine = 75
+	fontsDir     = "../../assets/fonts"
 )
 
 // renderWords are the words of the source (synthetic, in our own words): a pause of 0.9 s between w2 and w3.
@@ -120,10 +124,21 @@ func TestRenderWithFFmpeg(t *testing.T) {
 func renderSynthetic(t *testing.T, cut string) (result *RenderResult, video string) {
 	t.Helper()
 
+	return renderSyntheticOf(t, cut, generateRenderSource)
+}
+
+// renderSyntheticOf is renderSynthetic of the source the generator writes.
+func renderSyntheticOf(
+	t *testing.T,
+	cut string,
+	generate func(t *testing.T, path string, words []whisper.Word),
+) (result *RenderResult, video string) {
+	t.Helper()
+
 	dir := t.TempDir()
 	src := filepath.Join(dir, testSource)
 	words := renderWords()
-	generateRenderSource(t, src, words)
+	generate(t, src, words)
 
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	runner := ffmpeg.NewRunner(&config.FFmpeg{Timeout: 3 * time.Minute})
@@ -186,9 +201,9 @@ func assertTimeline(t *testing.T, tl *Timeline) {
 
 	require.Len(t, tl.Subtitles, 3)
 	assert.InDelta(t, tl.Words[0].ReelStart, tl.Subtitles[0].ReelStart, 0.02, "a subtitle starts with the sound of its first word")
-	assert.Equal(t, ShiftedUnderHook, tl.Subtitles[1].UnderHook, "w8 starts under the hook")
-	assert.InDelta(t, tl.Hook.ReelEnd, tl.Subtitles[1].ReelStart, 1e-9)
 	require.NotNil(t, tl.Hook)
+	assert.Equal(t, BelowUnderHook, tl.Subtitles[1].UnderHook, "w8 starts under the hook: shown under it")
+	assert.Less(t, tl.Subtitles[1].ReelStart, tl.Hook.ReelEnd, "at its time, not shifted to the end of the hook")
 	assert.InDelta(t, tl.Parts[1].ReelStart, tl.Hook.ReelStart, 1e-3, "the hook starts the main part")
 	assert.InDelta(t, HookMinDuration, tl.Hook.ReelEnd-tl.Hook.ReelStart, renderFrame)
 	require.Len(t, tl.Titles, 1)
@@ -237,6 +252,17 @@ func assertPicture(t *testing.T, path string, tl *Timeline) {
 		assert.Equal(t, p.Zoom == 1, corner.mean > textLuma, "part %d: the box out of the zoom window (%.0f)", i, corner.mean)
 	}
 
+	// W2.2: the subtitle that starts under the hook is shown at its time, under the lines of the hook: its band (one
+	// line from the margin the document gives it) is read after the white frame and the cursor of the select animation
+	// are gone, while the hook is still shown.
+	under := tl.Subtitles[1]
+	gone := subtitles.SelectFrameGone(tl.Hook.ReelStart, tl.Hook.ReelEnd)
+	at := max(under.ReelStart+underHookCheck, gone+renderFrame)
+	require.Less(t, at, tl.Hook.ReelEnd-renderFrame)
+
+	band := region{x: 140, y: underHookMargin(t, tl), w: 800, h: subtitleLine}
+	assert.Greater(t, readRegion(t, path, at, band).peak, byte(textLuma), "the subtitle under the hook")
+
 	upper := region{x: 200, y: 455, w: 680, h: 150}
 	shown := tl.Subtitles[2]
 	assert.Greater(t, readRegion(t, path, (shown.ReelStart+shown.ReelEnd)/2, upper).peak, byte(textLuma),
@@ -244,6 +270,33 @@ func assertPicture(t *testing.T, path string, tl *Timeline) {
 
 	quiet := (tl.Parts[2].ReelStart + tl.Parts[2].ReelEnd) / 2 // w0–w2: no subtitle
 	assert.Less(t, readRegion(t, path, quiet, upper).peak, byte(textLuma), "no text without a subtitle")
+}
+
+// underHookMargin is the top of the subtitle under the hook (Subtitles[1]) in the document of the explicit texts.
+func underHookMargin(t *testing.T, tl *Timeline) int {
+	t.Helper()
+
+	style := subtitles.ExplicitStyle()
+	sub := tl.Subtitles[1]
+	doc := subtitles.ExplicitDocument(&subtitles.ExplicitData{
+		Duration:  tl.Duration,
+		Subtitles: []subtitles.ExplicitSubtitle{{Text: sub.Text, Start: sub.ReelStart, End: sub.ReelEnd}},
+		Hook: &subtitles.ExplicitHook{
+			Lines: tl.Hook.Lines, Start: tl.Hook.ReelStart, End: tl.Hook.ReelEnd, Select: true,
+		},
+	}, &style)
+
+	_, rest, found := strings.Cut(doc, ",Main,,0,0,")
+	require.True(t, found)
+
+	value, _, found := strings.Cut(rest, ",")
+	require.True(t, found)
+
+	margin, err := strconv.Atoi(value)
+	require.NoError(t, err)
+	require.Positive(t, margin, "under the hook, not at the place of the style")
+
+	return margin
 }
 
 type region struct {

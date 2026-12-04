@@ -365,8 +365,8 @@ func frameGraph(data *BurnSubtitlesData, input string) (string, error) {
 		"[base][shade]overlay=x=0:y=" + y + "," + subtitles, nil
 }
 
-// cutPictureGraph is what a cut does to the output frame: the zoom at the joints, then the grade (both empty if unset);
-// the shadow of the top of the zoomed pieces is laid over their spans (Grade.ZoomTop).
+// cutPictureGraph is what a cut does to the output frame: the zoom at the joints (or the framing of a reel), then the
+// grade (both empty if unset); the shadow of the top of the zoomed pieces is laid over their spans (Grade.ZoomTop).
 func cutPictureGraph(cut *Cut, width, height int) (string, error) {
 	var graph, zoomed string
 
@@ -380,6 +380,8 @@ func cutPictureGraph(cut *Cut, width, height int) (string, error) {
 		}
 
 		graph = framingZoomGraph(cut.Framing, cut.Options.FrameRate, width, height)
+		// The spans shown closer get the shadow of the top of the zoomed pieces (Grade.ZoomTop, W2.2), as Cut.Zoom does.
+		zoomed = spansEnable(cut.Framing, cut.Options.FrameRate, func(s FrameSpan) bool { return roundZoom(s.Zoom) > 1 })
 	}
 
 	if cut.Zoom != nil {
