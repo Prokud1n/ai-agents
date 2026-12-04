@@ -90,6 +90,21 @@ func HeardSpeech(over []bool, window float64, inWord func(from, to float64) bool
 		keep[k] = !click && (inWord == nil || inWord(float64(r[0])*window, float64(r[1])*window))
 	}
 
+	keepNearSpeech(runs, keep, window)
+
+	out := make([]bool, len(over))
+
+	for k, r := range runs {
+		for i := r[0]; i < r[1] && keep[k]; i++ {
+			out[i] = true
+		}
+	}
+
+	return out
+}
+
+// keepNearSpeech keeps the runs within speechHole after or before a kept one (the release or the burst of a stop).
+func keepNearSpeech(runs [][2]int, keep []bool, window float64) {
 	near := func(gap int) bool { return float64(gap)*window <= speechHole+gridEpsilon }
 
 	for k, lastEnd := 0, -1; k < len(runs); k++ {
@@ -105,16 +120,6 @@ func HeardSpeech(over []bool, window float64, inWord func(from, to float64) bool
 			nextStart = runs[k][0]
 		}
 	}
-
-	out := make([]bool, len(over))
-
-	for k, r := range runs {
-		for i := r[0]; i < r[1] && keep[k]; i++ {
-			out[i] = true
-		}
-	}
-
-	return out
 }
 
 // overRuns are the bounds [i, j) of the runs of true windows.
