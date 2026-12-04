@@ -7,8 +7,8 @@ import (
 	"go.uber.org/fx"
 )
 
-// Reel configures reel render (cmd/reel, W1.2): the texts of the top line of the trainer's style, the same variables
-// as the app's (config.Editor), with her texts by default (an empty value takes the default too).
+// Reel configures reel render (cmd/reel, W1.2): the texts of the top line of the trainer's style, with her texts by
+// default (an empty value takes the default too).
 type Reel struct {
 	TopbarLeft  string `env:"REELS_TOPBAR_LEFT"  envDefault:"tg: @ana_prokudina"`
 	TopbarRight string `env:"REELS_TOPBAR_RIGHT" envDefault:"2x"`

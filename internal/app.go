@@ -8,9 +8,6 @@ import (
 
 	"github.com/Prokud1n/ai-agents/internal/agents"
 	"github.com/Prokud1n/ai-agents/internal/config"
-	"github.com/Prokud1n/ai-agents/internal/editjob"
-	"github.com/Prokud1n/ai-agents/internal/editor"
-	"github.com/Prokud1n/ai-agents/internal/editplan"
 	"github.com/Prokud1n/ai-agents/internal/gateway"
 	"github.com/Prokud1n/ai-agents/internal/health"
 	"github.com/Prokud1n/ai-agents/internal/ideas"
@@ -18,7 +15,6 @@ import (
 	"github.com/Prokud1n/ai-agents/internal/knowledge/kbtool"
 	"github.com/Prokud1n/ai-agents/internal/llmusage"
 	"github.com/Prokud1n/ai-agents/internal/logger"
-	"github.com/Prokud1n/ai-agents/internal/media"
 	"github.com/Prokud1n/ai-agents/internal/pilot"
 	"github.com/Prokud1n/ai-agents/internal/providers/anthropic"
 	"github.com/Prokud1n/ai-agents/internal/providers/embeddings"
@@ -47,13 +43,9 @@ func DeclareApplicationOptions() []fx.Option {
 		llmusage.Module,
 		knowledge.Module,
 		kbtool.Module,
-		// The editor's decisions: the submit_edit tool of agents/editor and the Decider
-		editplan.Module,
 		// The marketer's idea cards: the submit_idea tool of agents/marketer
 		ideas.ToolModule,
 		agents.Module,
-		// Incoming videos of the team chat in S3
-		media.Module,
 		// Telegram gateway: off without bot tokens
 		gateway.Module,
 		// Task workers
@@ -64,9 +56,6 @@ func DeclareApplicationOptions() []fx.Option {
 		pilot.Module,
 		// Gateway ⇄ tasks: group events become tasks, drafts go to the group (to the log without bot tokens)
 		teamchat.Module,
-		// The editor's tasks go to the media worker (cmd/media-worker) through Redis: the app runs no ffmpeg
-		editjob.Module,
-		editor.Module,
 
 		// HTTP server goes last: it starts accepting requests once dependencies are connected
 		server.Module,
@@ -74,7 +63,7 @@ func DeclareApplicationOptions() []fx.Option {
 }
 
 // DeclareAgentRunOptions builds the agent-run CLI: agents, the Claude API client, usage accounting and
-// the agents' tools (the knowledge base, the editor's submit_edit, the marketer's submit_idea), without the HTTP server and other dependencies.
+// the agents' tools (the knowledge base, the marketer's submit_idea), without the HTTP server and other dependencies.
 func DeclareAgentRunOptions() []fx.Option {
 	return append(declareBaseOptions(),
 		postgres.Module,
@@ -83,7 +72,6 @@ func DeclareAgentRunOptions() []fx.Option {
 		llmusage.Module,
 		knowledge.Module,
 		kbtool.Module,
-		editplan.Module,
 		ideas.ToolModule,
 		agents.Module,
 	)

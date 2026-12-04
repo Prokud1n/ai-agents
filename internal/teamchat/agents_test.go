@@ -9,21 +9,20 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Prokud1n/ai-agents/internal/agents"
-	"github.com/Prokud1n/ai-agents/internal/editplan"
 	"github.com/Prokud1n/ai-agents/internal/gateway"
 	"github.com/Prokud1n/ai-agents/internal/ideas"
 	"github.com/Prokud1n/ai-agents/internal/knowledge/kbtool"
 )
 
 // TestEveryRoleHasAgent: a task goes to the agent named after the target role, so the real agents/ must have an
-// agent for every bot that is not answered with a fixed text (stubTexts). The editor's agent decides on the cut of
-// its videos (editplan); the media worker edits them.
+// agent for every bot that is not answered with a fixed text (stubTexts). The editor and the designer have no agent:
+// the editing in the chat is paused (W3.1), the designer is not connected yet.
 func TestEveryRoleHasAgent(t *testing.T) {
 	t.Parallel()
 
 	root := filepath.Join("..", "..")
 	tools := []agents.Tool{
-		kbtool.NewSearchTool(nil, nil, slog.New(slog.DiscardHandler)), editplan.NewSubmitTool(), ideas.NewSubmitTool(),
+		kbtool.NewSearchTool(nil, nil, slog.New(slog.DiscardHandler)), ideas.NewSubmitTool(),
 	}
 
 	registry, err := agents.LoadRegistry(filepath.Join(root, "agents"), filepath.Join(root, "skills"), tools)
@@ -37,5 +36,5 @@ func TestEveryRoleHasAgent(t *testing.T) {
 		assert.Contains(t, registry.Names(), string(role))
 	}
 
-	assert.Len(t, stubTexts, 1, "the designer is not connected yet")
+	assert.Len(t, stubTexts, 2, "the editor is paused, the designer is not connected yet")
 }

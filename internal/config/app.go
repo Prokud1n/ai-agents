@@ -19,8 +19,6 @@ type App struct {
 	LLM        *LLM        `env:",init"`
 	Agents     *Agents     `env:",init"`
 	Tasks      *Tasks      `env:",init"`
-	Media      *Media      `env:",init"`
-	Editor     *Editor     `env:",init"`
 	Team       *Team       `env:",init"`
 	Pilot      *Pilot      `env:",init"`
 }

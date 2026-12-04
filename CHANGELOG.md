@@ -814,6 +814,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- The product editor (W3.1): the reels are edited by the Claude Code agents (`/reel`) until their workflow comes to
+  the product. Removed the media worker (`cmd/media-worker`, `internal/mediaworker`, the compose service
+  `media-worker` and its volume), the app side of the editor (`agents/editor`, `internal/editor`, `internal/editplan`,
+  `internal/media`), `make edit` (`cmd/edit-local`, `internal/editlocal`, `scripts/edit.sh`), the CLIs `roughcut` and
+  `subtitles` (`make roughcut`, `make subtitles`, their binaries in the `media` image), the board and jobs of
+  `internal/editjob` (only `CheckTopbar`/`CheckHandle` stay for `reel` and `subtitles`) and the variables `EDITOR_*`,
+  `MEDIA_*`, `MEDIA_WORKER_*`, `REELS_HANDLE*`, `REELS_END_CARD`. `ROUGHCUT_*` are gone from `.env.dist` and
+  `docs/SETUP.md`; `config.RoughCut` still reads them (it goes in W3.2). The team chat downloads no file now: a video
+  (to any bot, with a caption or without), a text or a reply to the editor, a reply to the editor's message addressed
+  to another bot and «Правки» under an old video draft get «Монтаж видео в чате сейчас на доработке — пока пришлите
+  исходник Виктору напрямую.»; a task of the editor queued before the update fails at once with the same text
+  (`teamchat.EditorRoute`). `/help` and the greetings of «Исходники» and «Продакшн» say so. The editor's bot, the
+  tables of the tasks and the `media` image stay. **After the deploy run `/onboard`** in the group: it updates the
+  pinned greetings of «Исходники» and «Продакшн».
+
 - `knowledge.RunSearchTool`, `knowledge.SearchTool` and the `knowledge.SearchTool*` constants: the agent tool is
   `kbtool.SearchTool`; `knowledge.FormatSearchResults` stays for `kb search`.
 

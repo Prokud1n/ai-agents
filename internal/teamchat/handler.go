@@ -26,11 +26,10 @@ const (
 	reactionTimeout = 3 * time.Second
 )
 
-// Task kinds of the team commands and of a source video; a plain message has no kind.
+// Task kinds of the team commands; a plain message has no kind.
 const (
-	PlanTaskKind      = "plan"
-	IdeaTaskKind      = ideas.TaskKind
-	ReelsEditTaskKind = "reels-edit"
+	PlanTaskKind = "plan"
+	IdeaTaskKind = ideas.TaskKind
 )
 
 type taskService interface {
@@ -76,8 +75,9 @@ type techReporter interface {
 // a repeated decision is refused by the task service.
 //
 //   - a text message creates a task for the target role (the topic of the message gets the draft);
-//     a forwarded text goes to the agent as data, not as an instruction; the editor (it works with videos) and
-//     the designer (not connected yet) answer a text with a fixed text, without an agent run;
+//     a forwarded text goes to the agent as data, not as an instruction; the editor (the editing in the chat is
+//     paused) and the designer (not connected yet) answer a text, a reply included, with a fixed text, without an
+//     agent run;
 //   - a reply to any part of the latest draft is a revision of it (once per reply message); a reply while the
 //     new version is being made, to an old or a decided draft gets an explanation; a reply to any other
 //     message is a new task;
@@ -88,26 +88,18 @@ type techReporter interface {
 //     trainer's feedback (a reply to a draft links it to the task) and copies it to «Техничка», /onboard (admins) pins
 //     the greetings of the topics. /idea makes an idea card (a task); «В бэклог» under it puts the card into the backlog (ideas);
 //     /ideas, /idea_done and /idea_drop answer at once from the backlog, without a task or a model;
-//   - a video for the editor (topic «Исходники» or a mention of the editor's bot) is stored in S3 and becomes the
-//     editor's task (the media worker edits it; the caption is kept as the task input), answered from the editor's
-//     bot. A text message to the editor gets a hint to send a video; a reply to its video draft is a revision (the
-//     editor makes a new version of the video), «Правки» under it asks for such a reply. Voice messages and video notes
-//     are not processed on purpose (the trainer dictates text instead), photos and audio files not yet, videos
-//     for other roles are sent to «Исходники»: all of them get an honest answer, and the gateway does not
-//     download them (WantsMedia).
+//   - files are not downloaded (WantsMedia): a video (the editing in the chat is paused since the product editor was
+//     removed, W3.1), voice messages and video notes (not processed on purpose: the trainer dictates text instead),
+//     photos and audio files (not yet) get an honest answer; «Правки» under an old video draft says the editing is
+//     paused.
 //
 // Errors of the task service reach the trainer as tasks.UserMessage; details go to the log only.
 type Handler struct {
 	tasks  taskService
 	ideas  ideaService
 	sender chatSender
-	files  mediaStore
 	log    *slog.Logger
 	now    func() time.Time
-	// productionTopicID is «Продакшн» (TELEGRAM_TOPIC_PRODUCTION_ID), where video drafts go; 0: not configured.
-	productionTopicID int64
-	// maxFileSize is TELEGRAM_MAX_FILE_SIZE, for the answer to a larger video; 0: unknown.
-	maxFileSize int64
 	// location is TEAM_TIMEZONE: the dates the trainer reads (/ideas).
 	location *time.Location
 	// pilot keeps the feedback and the greetings and counts the metrics of /status; without it /status has no metrics.
@@ -126,11 +118,10 @@ func NewHandler(
 	service taskService,
 	backlog ideaService,
 	sender chatSender,
-	files mediaStore,
 	log *slog.Logger,
 ) *Handler {
 	return &Handler{
-		tasks: service, ideas: backlog, sender: sender, files: files, log: log, now: time.Now, location: time.UTC,
+		tasks: service, ideas: backlog, sender: sender, log: log, now: time.Now, location: time.UTC,
 	}
 }
 
@@ -169,17 +160,20 @@ func (h *Handler) handleMessage(ctx context.Context, event *gateway.Event) error
 
 	// A command (a bot_command entity at the start, not just a slash: «/2 подхода убрать» is a revision) that
 	// the gateway did not pass as a team command; before the stubs, so an unknown command in «Исходники» gets the pointer
-	// to /help, not the editor's hint.
+	// to /help, not the editor's answer.
 	if event.IsCommand && !event.Forwarded {
 		return h.reply(ctx, gateway.MarketerRole, event, unknownCommandText)
 	}
 
-	if event.Target == gateway.EditorRole {
-		return h.handleEditorText(ctx, event)
-	}
-
+	// The stubs answer a reply too: a reply to an old video draft of the editor is not a revision any more.
 	if text, ok := stubTexts[event.Target]; ok {
 		return h.reply(ctx, event.Target, event, text)
+	}
+
+	// A reply to the editor's message addressed to another bot (a mention): the editor's old video draft is not
+	// revised any more, and the reply is not a new task of the other bot either.
+	if event.ReplyToMessageID != 0 && event.ReplyToRole == gateway.EditorRole {
+		return h.reply(ctx, gateway.EditorRole, event, editingPausedText)
 	}
 
 	if event.ReplyToMessageID != 0 {
@@ -190,19 +184,6 @@ func (h *Handler) handleMessage(ctx context.Context, event *gateway.Event) error
 	}
 
 	return h.createTask(ctx, event, &taskRequest{agent: event.Target, input: messageInput(event)})
-}
-
-// handleEditorText: the editor works with videos. A reply to its draft goes through the revision (a video draft is
-// refused with an honest answer); any other text gets the hint to send a video to «Исходники», without a task.
-func (h *Handler) handleEditorText(ctx context.Context, event *gateway.Event) error {
-	if event.ReplyToMessageID != 0 {
-		handled, err := h.revise(ctx, event)
-		if handled || err != nil {
-			return err
-		}
-	}
-
-	return h.reply(ctx, gateway.EditorRole, event, editorHintText)
 }
 
 // revise takes a reply as a revision of the draft it answers. It reports false when the replied message is
@@ -443,7 +424,7 @@ func (h *Handler) draftNotStored(ctx context.Context, cb tasks.Callback) bool {
 }
 
 // decide applies the pressed action and returns the answer to the press. «Правки» asks for a reply with the
-// revision; under a video draft the hint says what the editor can change. An approved idea card goes to the backlog.
+// revision; under an old video draft it says the editing is paused. An approved idea card goes to the backlog.
 func (h *Handler) decide(
 	ctx context.Context,
 	event *gateway.Event,
@@ -466,7 +447,7 @@ func (h *Handler) decide(
 		return rejectedAnswer, err
 	default: // tasks.ReviseAction: the revision comes as a reply to the draft
 		if draft.MediaKey != "" {
-			return videoReviseHint, nil
+			return editingPausedText, nil
 		}
 
 		return reviseHint, nil

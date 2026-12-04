@@ -31,7 +31,7 @@ type pilotCalls struct {
 
 // newPilotHandler is a handler with the pilot fakes (new ones when nil).
 func newPilotHandler(service *fakeService, sender *fakeSender, store *fakePilot, tech *fakeTech) *Handler {
-	h := NewHandler(service, nil, sender, &fakeStore{}, slog.New(slog.DiscardHandler))
+	h := NewHandler(service, nil, sender, slog.New(slog.DiscardHandler))
 	h.pilot, h.tech = store, tech
 
 	return h
@@ -46,7 +46,7 @@ func TestHelpText(t *testing.T) {
 		expectedStart string
 	}{
 		{name: "planning", input: gateway.PlanningTopic, expectedStart: "Вы в «Планёрке»."},
-		{name: "sources: the video and its revisions first", input: gateway.SourcesTopic, expectedStart: "Вы в «Исходниках»."},
+		{name: "sources: the editing is paused", input: gateway.SourcesTopic, expectedStart: "Вы в «Исходниках»."},
 		{name: "production", input: gateway.ProductionTopic, expectedStart: "Вы в «Продакшне»."},
 		{name: "tech", input: gateway.TechTopic, expectedStart: "Это «Техничка»"},
 		{name: "outside the topics: the general part only", input: gateway.OtherTopic, expectedStart: "Как работать с командой"},

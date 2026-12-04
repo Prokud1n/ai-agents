@@ -41,8 +41,6 @@ type fakeBotAPI struct {
 	calls   []botCall
 	nextID  int64
 	baseURL string
-	// files answer getFile by file_id.
-	files map[string]telegram.File
 }
 
 func newFakeBotAPI(t *testing.T, groupID int64, users map[string]telegram.User) *fakeBotAPI {
@@ -52,7 +50,6 @@ func newFakeBotAPI(t *testing.T, groupID int64, users map[string]telegram.User) 
 		groupID: groupID,
 		users:   users,
 		updates: map[string][]telegram.Update{},
-		files:   map[string]telegram.File{},
 		nextID:  5000,
 	}
 
@@ -105,9 +102,9 @@ func (f *fakeBotAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeResult(w, user)
 	case "getUpdates":
 		writeResult(w, f.takeUpdates(r.Context(), token))
-	case "getFile":
+	case "getFile": // the team chat downloads no file: recorded, so a test sees a download
 		f.record(token, method, body, 0)
-		f.serveFile(w, body)
+		writeError(w, http.StatusBadRequest, "Bad Request: invalid file_id")
 	case "answerCallbackQuery", "setMessageReaction", "setMyCommands", "deleteMyCommands", "pinChatMessage",
 		"unpinChatMessage":
 		f.record(token, method, body, 0)
@@ -121,33 +118,6 @@ func (f *fakeBotAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.record(token, method, body, id)
 		writeResult(w, telegram.Message{MessageID: id, Chat: telegram.Chat{ID: f.groupID, Type: supergroupType}})
 	}
-}
-
-func (f *fakeBotAPI) addFile(file telegram.File) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	f.files[file.FileID] = file
-}
-
-func (f *fakeBotAPI) serveFile(w http.ResponseWriter, body []byte) {
-	var params struct {
-		FileID string `json:"file_id"`
-	}
-
-	_ = json.Unmarshal(body, &params)
-
-	f.mu.Lock()
-	file, ok := f.files[params.FileID]
-	f.mu.Unlock()
-
-	if !ok {
-		writeError(w, http.StatusBadRequest, "Bad Request: invalid file_id")
-
-		return
-	}
-
-	writeResult(w, file)
 }
 
 func (f *fakeBotAPI) record(token, method string, body []byte, result int64) {
