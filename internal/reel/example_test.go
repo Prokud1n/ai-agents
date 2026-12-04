@@ -46,7 +46,7 @@ func TestValidateExample(t *testing.T) {
 			cut: func(c *Cut) {
 				c.Opening.Hook = &Hook{Lines: []string{}, Until: "w7", Animation: NoneHookAnimation, Zoom: 1.3}
 				c.Titles[0].At = "w17"
-				c.Titles = append([]Title{{Text: topicText, Kind: TopicTitleKind, At: "w8", Until: "w16"}}, c.Titles...)
+				c.Titles = append([]Title{{Text: topicText, Kind: TopicTitleKind, At: w8, Until: "w16"}}, c.Titles...)
 			},
 		},
 		{
@@ -59,7 +59,7 @@ func TestValidateExample(t *testing.T) {
 					Hook:    &Hook{Lines: []string{}, Until: "w7", Animation: NoneHookAnimation, Zoom: 1},
 				}
 				c.Titles[0].At = "w17"
-				c.Titles = append([]Title{{Text: topicText, Kind: TopicTitleKind, At: "w8", Until: "w16"}}, c.Titles...)
+				c.Titles = append([]Title{{Text: topicText, Kind: TopicTitleKind, At: w8, Until: "w16"}}, c.Titles...)
 			},
 		},
 	}

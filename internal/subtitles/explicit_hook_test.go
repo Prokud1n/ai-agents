@@ -9,6 +9,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// longHookLine is the first of three long lines of a hook.
+const longHookLine = "ОЧЕНЬ ДЛИННЫЙ ХУК ИЗ"
+
 func TestExplicitStyle(t *testing.T) {
 	t.Parallel()
 
@@ -29,7 +32,7 @@ func TestExplicitHookBlock(t *testing.T) {
 	hooks := map[string][]string{
 		"a hook of 1 line":  {"3 ОШИБКИ"},
 		"a hook of 2 lines": {"3 ОШИБКИ В ПЛАНКЕ,", "КОТОРЫЕ ДЕЛАЮТ ВСЕ"},
-		"a hook of 3 lines": {"ОЧЕНЬ ДЛИННЫЙ ХУК ИЗ", "ТРЁХ СТРОК ЧТОБЫ", "ЗАНЯТЬ ВСЮ ШИРИНУ"},
+		"a hook of 3 lines": {longHookLine, "ТРЁХ СТРОК ЧТОБЫ", "ЗАНЯТЬ ВСЮ ШИРИНУ"},
 	}
 	subs := map[string]string{"1 line": "под хуком", "2 lines": "под хуком\nв две строки"}
 
@@ -66,7 +69,7 @@ func TestExplicitBlockOverFace(t *testing.T) {
 	t.Parallel()
 
 	style := ExplicitStyle()
-	lines := []string{"ОЧЕНЬ ДЛИННЫЙ ХУК ИЗ", "ТРЁХ СТРОК ЧТОБЫ", "ЗАНЯТЬ ВСЮ ШИРИНУ"}
+	lines := []string{longHookLine, "ТРЁХ СТРОК ЧТОБЫ", "ЗАНЯТЬ ВСЮ ШИРИНУ"}
 
 	hook := explicitHookBlock(&ExplicitHook{Lines: lines, Start: 1, End: 3, Select: true}, nil, &style)
 	require.NotNil(t, hook)
