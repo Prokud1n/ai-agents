@@ -13,7 +13,7 @@ import (
 
 // Module provides the task service and starts the workers. Tasks run with the agents' runtime unless a module routes
 // them to its own executor (Route in RoutesGroup). It needs a Notifier: in the application
-// teamchat.Module provides it (Telegram, or the log without bot tokens); LogNotifierModule only logs.
+// teamchat.Module provides it (Telegram, or the log without bot tokens).
 var Module = fx.Module("tasks",
 	fx.Provide(
 		provideService,
@@ -34,11 +34,6 @@ var Module = fx.Module("tasks",
 		fx.Private,
 	),
 	fx.Invoke(registerPool),
-)
-
-// LogNotifierModule provides a Notifier that only logs, so the app runs without Telegram.
-var LogNotifierModule = fx.Module("tasks-log-notifier",
-	fx.Provide(fx.Annotate(NewLogNotifier, fx.As(new(Notifier)))),
 )
 
 // registerPool starts the workers. They are registered after the service, so on stop they stop before the

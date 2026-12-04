@@ -64,11 +64,6 @@ func UpdateToRunning(now time.Time, staleAfter time.Duration, maxAttempts int, r
 // staleRunReason is the trainer-facing reason when every attempt died without finishing.
 const staleRunReason = "Агент не уложился в отведённое время."
 
-// UpdateToAwaitingApproval finishes the run with a new text draft version.
-func UpdateToAwaitingApproval(runID, content string, now time.Time) UpdaterFn {
-	return UpdateToNewVersion(runID, Output{Text: content}, now)
-}
-
 // UpdateToNewVersion finishes the run with a new draft version: a text, or a video with its description.
 func UpdateToNewVersion(runID string, output Output, now time.Time) UpdaterFn {
 	return func(t Task) (Change, error) {

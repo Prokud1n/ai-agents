@@ -30,9 +30,8 @@ const (
 )
 
 var (
-	ErrNoTranscript = errors.New("transcript is required")
-	ErrEmptyPath    = errors.New("video and output paths are required")
-	ErrNoFonts      = errors.New("no TTF/OTF fonts in the fonts directory")
+	ErrEmptyPath = errors.New("video and output paths are required")
+	ErrNoFonts   = errors.New("no TTF/OTF fonts in the fonts directory")
 
 	fontExtensions = map[string]bool{".ttf": true, ".otf": true, ".ttc": true}
 )
@@ -41,83 +40,18 @@ type videoRenderer interface {
 	BurnSubtitles(ctx context.Context, data *ffmpeg.BurnSubtitlesData) (*ffmpeg.BurnReport, error)
 }
 
-// Service makes Reels subtitles in the brand style from a transcript: an ASS file for libass,
-// or a 1080×1920 video with the subtitles burned in.
+// Service burns the texts of reel render (BurnExplicit) onto the video with libass, in the trainer's style.
 type Service struct {
 	renderer videoRenderer
 	fontsDir string
-	style    Style
 	log      *slog.Logger
 }
 
-func NewService(renderer videoRenderer, cfg *config.Subtitles, log *slog.Logger) (*Service, error) {
-	style := DefaultStyle()
-
-	if cfg.StyleFile != "" {
-		loaded, err := LoadStyle(cfg.StyleFile)
-		if err != nil {
-			return nil, fmt.Errorf("failed to load SUBTITLES_STYLE_FILE: %w", err)
-		}
-
-		style = loaded
-	}
-
-	return &Service{renderer: renderer, fontsDir: cfg.FontsDir, style: style, log: log}, nil
+func NewService(renderer videoRenderer, cfg *config.Subtitles, log *slog.Logger) *Service {
+	return &Service{renderer: renderer, fontsDir: cfg.FontsDir, log: log}
 }
 
-// Style returns the service style (a copy).
-func (s *Service) Style() Style {
-	style := s.style
-	style.Accent.Words = append([]string(nil), s.style.Accent.Words...)
-
-	return style
-}
-
-// CreateSubtitles renders the ASS document without touching the video.
-func (s *Service) CreateSubtitles(data *CreateSubtitlesData) (*Subtitles, error) {
-	style, err := s.resolveStyle(data)
-	if err != nil {
-		return nil, err
-	}
-
-	ass, cues := buildDocument(data, &style)
-
-	return &Subtitles{ASS: []byte(ass), Cues: cues}, nil
-}
-
-// BurnSubtitles renders the subtitles onto the video with libass and the fonts from SUBTITLES_FONTS_DIR.
-func (s *Service) BurnSubtitles(ctx context.Context, data *BurnSubtitlesData) (*BurnResult, error) {
-	if data.VideoPath == "" || data.OutputPath == "" {
-		return nil, fmt.Errorf("failed to burn subtitles: %w", ErrEmptyPath)
-	}
-
-	style, err := s.resolveStyle(&data.CreateSubtitlesData)
-	if err != nil {
-		return nil, err
-	}
-
-	create := data.CreateSubtitlesData
-	create.joints = cutJoints(data.Cut)
-	ass, cues := buildDocument(&create, &style)
-
-	report, err := s.burn(ctx, &burnJob{
-		ass: ass, video: data.VideoPath, output: data.OutputPath, fit: data.Fit, shade: shade(&style), cut: data.Cut,
-		toneMap: data.ToneMap,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	result := &BurnResult{
-		Cues: cues, FontFallbacks: fontFallbacks(&style, report.Fonts, cues > 0), MissingGlyphs: report.MissingGlyphs,
-		Fonts: report.Fonts, Sound: report.Sound,
-	}
-	s.logResult(ctx, result)
-
-	return result, nil
-}
-
-// burnJob is a render of an ASS document onto a video (BurnSubtitles, BurnExplicit).
+// burnJob is a render of an ASS document onto a video (BurnExplicit).
 type burnJob struct {
 	ass           string
 	video, output string
@@ -223,23 +157,6 @@ func shade(style *Style) *ffmpeg.Shade {
 		Alpha:   int(math.Round(v.Opacity * opaque)),
 		Bottom:  bottom,
 	}
-}
-
-func (s *Service) resolveStyle(data *CreateSubtitlesData) (Style, error) {
-	if data.Transcript == nil {
-		return Style{}, fmt.Errorf("failed to create subtitles: %w", ErrNoTranscript)
-	}
-
-	if data.Style == nil {
-		return s.Style(), nil
-	}
-
-	style := *data.Style
-	if err := style.Validate(); err != nil {
-		return Style{}, fmt.Errorf("failed to create subtitles: %w", err)
-	}
-
-	return style, nil
 }
 
 func (s *Service) logResult(ctx context.Context, r *BurnResult) {

@@ -54,11 +54,6 @@ func CanTransition(from, to Status) bool {
 	return slices.Contains(transitions[from], to)
 }
 
-// Final reports whether the task is finished: nothing changes it any more.
-func (s Status) Final() bool {
-	return s == ApprovedStatus || s == RejectedStatus || s == FailedStatus
-}
-
 // FeedbackKind is the trainer's decision that comes with a text.
 type FeedbackKind string
 

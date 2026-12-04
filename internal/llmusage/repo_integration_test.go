@@ -84,7 +84,7 @@ func TestIntegrationUsage(t *testing.T) {
 	assert.Equal(t, since, summary.Since)
 	assert.Equal(t, expectedRows, summary.Rows)
 	assert.Equal(t, int64(4), summary.Total.Calls)
-	assert.Equal(t, "3.125010000", summary.Total.CostUSD())
+	assert.Equal(t, "3.125010000", FormatUSD(summary.Total.CostNano))
 	assert.Equal(t, int64(2), summary.Total.UnpricedCalls)
 
 	assertStoredRow(t, client.GetReadConnection(), "req_1", datedModel, new(bigCostUSD), 1500)

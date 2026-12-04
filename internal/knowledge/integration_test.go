@@ -252,6 +252,8 @@ func TestIntegrationCorrections(t *testing.T) {
 	assert.Positive(t, saved.ID)
 	assert.False(t, saved.CreatedAt.IsZero())
 
+	assert.Equal(t, "без запретов и диетной культуры", saved.Comment)
+
 	second, err := svc.SaveCorrection(ctx, &SaveCorrectionData{
 		Agent:     testAgent,
 		TaskKind:  reelsScriptTask,
@@ -259,30 +261,15 @@ func TestIntegrationCorrections(t *testing.T) {
 		Corrected: "Приседания три раза в неделю с отдыхом",
 	})
 	require.NoError(t, err)
+	assert.Greater(t, second.ID, saved.ID)
 
-	similar, err := svc.FindSimilarCorrections(ctx, FindSimilarCorrectionsData{
-		Query:    "убираем сладкое к лету",
-		Agent:    testAgent,
-		TaskKind: reelsScriptTask,
-		Limit:    2,
-	})
+	res, err := svc.Reembed(ctx)
 	require.NoError(t, err)
-	require.Len(t, similar, 2)
-	assert.Equal(t, saved.ID, similar[0].ID)
-	assert.Equal(t, "без запретов и диетной культуры", similar[0].Comment)
-
-	recent, err := svc.FindSimilarCorrections(ctx, FindSimilarCorrectionsData{Agent: testAgent, Limit: 1})
-	require.NoError(t, err)
-	require.Len(t, recent, 1)
-	assert.Equal(t, second.ID, recent[0].ID)
-
-	other, err := svc.FindSimilarCorrections(ctx, FindSimilarCorrectionsData{Query: "сладкое", Agent: "designer"})
-	require.NoError(t, err)
-	assert.Empty(t, other)
+	assert.Equal(t, ReembedResult{}, res, "both corrections got a vector on save")
 }
 
-// While embeddings are down a correction is still saved (without a vector) and found among recent
-// ones; ingest fails and stores nothing. Reembed fills the vector in once embeddings are back.
+// While embeddings are down a correction is still saved (without a vector); ingest fails and stores nothing. Reembed
+// fills the vector in once embeddings are back.
 func TestIntegrationEmbeddingsUnavailable(t *testing.T) {
 	t.Parallel()
 
@@ -298,15 +285,7 @@ func TestIntegrationEmbeddingsUnavailable(t *testing.T) {
 		Corrected: "Двигаемся с удовольствием",
 	})
 	require.NoError(t, err)
-
-	fallback, err := down.FindSimilarCorrections(ctx, FindSimilarCorrectionsData{Query: "худеем", Agent: testAgent})
-	require.NoError(t, err)
-	require.Len(t, fallback, 1)
-	assert.Equal(t, saved.ID, fallback[0].ID)
-
-	similar, err := up.FindSimilarCorrections(ctx, FindSimilarCorrectionsData{Query: "худеем к лету", Agent: testAgent})
-	require.NoError(t, err)
-	assert.Empty(t, similar, "a correction without a vector is not found by similarity")
+	assert.Positive(t, saved.ID)
 
 	_, err = down.Ingest(ctx, nutritionDoc())
 	require.ErrorIs(t, err, errEmbeddingsDown)
@@ -317,12 +296,6 @@ func TestIntegrationEmbeddingsUnavailable(t *testing.T) {
 	res, err := up.Reembed(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, ReembedResult{Corrections: 1}, res)
-
-	similar, err = up.FindSimilarCorrections(ctx, FindSimilarCorrectionsData{Query: "худеем к лету", Agent: testAgent})
-	require.NoError(t, err)
-	require.Len(t, similar, 1)
-	assert.Equal(t, saved.ID, similar[0].ID)
-	assert.Positive(t, similar[0].Score)
 
 	again, err := up.Reembed(ctx)
 	require.NoError(t, err)

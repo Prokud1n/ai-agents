@@ -70,7 +70,7 @@ type Grade struct {
 	// Top is the share of the light the top edge of the frame loses (0.3: 30 % darker), fading to nothing by the
 	// middle of the frame; 0 — none.
 	Top float64
-	// ZoomTop is Top of the pieces shown closer (Cut.Zoom, T3.30): the zoom window shows other rows of the picture in
+	// ZoomTop is Top of the pieces shown closer (Cut.Framing): the zoom window shows other rows of the picture in
 	// the thirds of the frame (at 1.3× the upper third shows the rows 0.09–0.35 of the frame, the lower 0.61–0.86), so
 	// they need a shadow of their own for the same top. nil — Top.
 	ZoomTop *float64

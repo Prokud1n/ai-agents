@@ -177,7 +177,6 @@ cp .env.dist .env
 | `TRANSCRIPTION_SILENCE_MIN_DURATION` | нет | `500ms` | минимальная длина паузы | нет |
 | `FFMPEG_TIMEOUT` | нет | `10m` | лимит одного запуска ffmpeg/ffprobe (рендер склейки — один запуск; рендер субтитров на 3-минутный ролик — несколько минут) | нет |
 | `SUBTITLES_FONTS_DIR` | нет | закомментирована (`assets/fonts`) | папка со шрифтами субтитров (`reel render`, `measure`, `frames`); в образе `media` — `/app/fonts`, поэтому в `.env` её не задаём | нет |
-| `SUBTITLES_STYLE_FILE` | нет | пусто | YAML-стиль субтитров под брендбук (`base: trainer\|words\|phrase` — от какого встроенного стиля берутся пропущенные поля; без `base` — от фразового, так что старые файлы не меняют вид); пусто — встроенный стиль тренера (`assets/subtitles/style.yaml`: фразы мелким белым, персиковые хук с анимацией и разделы, верхняя строка); стиль референсов (по одному слову на белой плашке, ник и карточка) — `assets/subtitles/style-words.yaml`, в образе `media` — `/app/subtitles-style-words.yaml`; прежний фразовый стиль (строки с акцентами и виньеткой) — `assets/subtitles/style-phrase.yaml`, в образе — `/app/subtitles-style-phrase.yaml` | нет |
 | `EMBEDDINGS_MODEL` | нет | `text-embedding-3-small` | вектор должен быть 1536-мерным; после смены — `make kb-reembed` | нет |
 | `EMBEDDINGS_BATCH_SIZE` | нет | `100` | фрагментов в одном запросе (не больше 2048) | нет |
 | `EMBEDDINGS_MAX_RETRIES` | нет | `4` | повторы при 429/5xx | нет |

@@ -356,15 +356,6 @@ type stopRecorder struct {
 	hooks []string
 }
 
-func (r *stopRecorder) LogEvent(event fxevent.Event) {
-	if e, ok := event.(*fxevent.OnStopExecuting); ok {
-		r.mu.Lock()
-		defer r.mu.Unlock()
-
-		r.hooks = append(r.hooks, e.FunctionName)
-	}
-}
-
 // index is the position of the first hook whose function name contains name; -1 if none ran.
 func (r *stopRecorder) index(name string) int {
 	r.mu.Lock()

@@ -39,68 +39,10 @@ const (
 	// cursorPath is the arrow cursor, its tip at (0, 0), 26×40 px.
 	cursorPath = "m 0 0 l 0 34 l 9 26 l 15 40 l 21 37 l 15 24 l 26 24"
 	// assWhite is opaque white for the \1c override.
-	assWhite = "&HFFFFFF&"
-	// selectFitScale: the hook takes the fewest lines that keep it at least this large (percent), unless hook.fit_scale
-	// says otherwise; trainerHookFitScale is the trainer's: two lines made smaller rather than three (T3.23).
-	selectFitScale      = 93
+	assWhite            = "&HFFFFFF&"
 	trainerHookFitScale = 75
-	// fitHookLines: with hook.fit_scale the hook takes at most this many lines while they fit at trainerTwoLineScale
-	// (T3.27: a hook of two clauses took three lines over the face); its 61 px capitals are still larger than the
-	// subtitles.
-	fitHookLines        = 2
 	trainerTwoLineScale = 50
 )
-
-// hookFitScale is the smallest scale of the hook that does not take one more line (hook.fit_scale).
-func (s *Style) hookFitScale() int {
-	if s.Hook.FitScale > 0 {
-		return s.Hook.FitScale
-	}
-
-	return selectFitScale
-}
-
-// selectLines wraps the hook of the select animation: the fewest lines (up to the hook's max_lines) that keep it at
-// least selectFitScale of its size — without a short word at the end of a line when that is as good, otherwise as the
-// trainer does («РАЗВЕИВАЮ СТРАХИ ОБ» over «ОНЛАЙН-ТРЕНИРОВКАХ») — or, when none does, the larger of the two wraps of
-// the fewest lines that keep it at least hook.fit_scale; with hook.fit_scale set, two lines that fit at
-// trainerTwoLineScale rather than three; none such: the largest of them. The wraps are compared by the scale at which
-// they fill the width (fitScaleOf), not clamped.
-func selectLines(words []string, style *Style) [][2]int {
-	var best [][2]int
-
-	bestScale := -1
-
-	for n := 1; n <= style.hookMaxLines(); n++ {
-		lineBest, lineScale := [][2]int(nil), -1
-
-		for _, strict := range []bool{true, false} {
-			lines := evenSplit(words, n, strict)
-			scale := fitScaleOf(words, lines, style)
-
-			if scale >= selectFitScale {
-				return lines
-			}
-
-			if scale > lineScale {
-				lineBest, lineScale = lines, scale
-			}
-		}
-
-		// Fewer lines made smaller (hook.fit_scale) rather than one more line; the trainer's hook (hook.fit_scale set)
-		// takes two lines made smaller still, down to trainerTwoLineScale, rather than a third one over the face.
-		if lineScale >= style.hookFitScale() || (n == fitHookLines && style.Hook.FitScale > 0 &&
-			lineScale >= trainerTwoLineScale) {
-			return lineBest
-		}
-
-		if lineScale > bestScale {
-			best, bestScale = lineBest, lineScale
-		}
-	}
-
-	return best
-}
 
 // hookMinScale is the smallest scale of the hook of the select animation: trainerTwoLineScale with hook.fit_scale
 // (two lines rather than three), otherwise minHookShrinkScale.
@@ -192,10 +134,6 @@ func SelectFrameGone(start, end float64) float64 {
 	return float64(tm.offset+max(tm.frameEnd, tm.cursorEnd)) / millisPerSecond
 }
 
-func selectTimesOf(end float64, style *Style) selectTimes {
-	return selectTimesFrom(0, end, style)
-}
-
 // selectTimesFrom are the moments of an animation shown from start to end, seconds of the reel.
 func selectTimesFrom(start, end float64, style *Style) selectTimes {
 	offset := int(math.Round(start * millisPerSecond))
@@ -209,21 +147,6 @@ func selectTimesFrom(start, end float64, style *Style) selectTimes {
 		fade:      min(style.Hook.Fade, total/2),
 		total:     total,
 	}
-}
-
-// selectEvents are the hook of the select animation until end: the text, the frame with its handles and the cursor at
-// its corner, small at the right while it stands, then moving and growing together to the hook's place (the move and
-// the scale slow down alike, so the frame never leaves the screen; animSteps pieces of straight moves and linear \t),
-// then the frame and the cursor fade out and the text stays. The text is plain: it is escaped like speech.
-func selectEvents(words []string, end float64, style *Style) string {
-	return selectEventsOf(words, selectLines(words, style), selectTimesOf(end, style), style)
-}
-
-// selectEventsOf are selectEvents of the hook wrapped into the lines (of the words), at the times.
-func selectEventsOf(words []string, lines [][2]int, tm selectTimes, style *Style) string {
-	sel := selectionOf(words, lines, style)
-
-	return selectEventsAt(&selectHook{words: words, lines: lines, sel: sel, tm: tm, frame: true}, style)
 }
 
 // selectHook is a hook of the select animation at its place: the words and the lines, the selection and the times;

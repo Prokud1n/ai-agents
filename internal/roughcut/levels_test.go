@@ -89,8 +89,8 @@ func TestSpeechEdges(t *testing.T) {
 		got      float64
 		expected float64
 	}{
-		{name: "the ending heard after Whisper's end, over the closure of the stop", got: levels.speechEnd(1.2, 1.2, 1.5), expected: 1.35},
-		{name: "not past the limit", got: levels.speechEnd(1.2, 1.2, 1.3), expected: 1.3},
+		{name: "the ending heard after Whisper's end, over the closure of the stop", got: levels.heardEdge(1.2, 1.2, 1.5, forward, maxQuietEnding), expected: 1.35},
+		{name: "not past the limit", got: levels.heardEdge(1.2, 1.2, 1.3, forward, maxQuietEnding), expected: 1.3},
 		{name: "a late start found earlier", got: levels.speechStart(2.5, 2.5, 2.2), expected: 2.4},
 		{name: "silence: Whisper's edge stays", got: levels.speechStart(3.5, 3.5, 3.2), expected: 3.5},
 	}
@@ -244,80 +244,12 @@ func TestQuietEndingKept(t *testing.T) {
 	require.NotNil(t, grid.levels)
 	require.Less(t, fricative, grid.levels.threshold, "the ending is under the threshold of speech")
 
-	assert.InDelta(t, 1.0, grid.levels.speechEnd(1.0, innerEnd(word("раз", 0.2, 1.0)), 1.3), 1e-9,
+	assert.InDelta(t, 1.0, grid.levels.heardEdge(1.0, innerEnd(word("раз", 0.2, 1.0)), 1.3, forward, maxQuietEnding), 1e-9,
 		"the end stays at the end of the ending")
 
 	end, _, ok := grid.pause(word("раз", 0.2, 1.0), word("два", 2.4, 3), 0.3)
 	require.True(t, ok)
 	assert.GreaterOrEqual(t, end, 1.0+tailMin-1e-6, "the ending and its tail are kept")
-}
-
-// TestBuildPlanStretchedPause: the plan cuts a pause Whisper hid inside the words, and the subtitles keep both words.
-func TestBuildPlanStretchedPause(t *testing.T) {
-	t.Parallel()
-
-	src := words(word("раз", 0.2, 1.4), word("два", 1.4, 3))
-	levels := soundOf(4, [3]float64{0.2, 1.0, testSpeech}, [3]float64{1.8, 3, testSpeech})
-
-	settings := testSettings()
-	settings.MaxPause, settings.PadBefore, settings.PadAfter = 0.3, defaultPadBefore, defaultPadAfter
-
-	grid := &cutGrid{levels: newSpeechLevels(levels), fps: testFPS}
-	require.NotNil(t, grid.levels)
-
-	plan, err := buildPlan(src, 4, settings, &Edit{}, grid)
-	require.NoError(t, err)
-	require.Len(t, plan.Keep, 2)
-
-	silence := (plan.Keep[0].End - 1.0) + (1.8 - plan.Keep[1].Start)
-	assert.InDelta(t, breathPause, silence, 0.5/testFPS+1e-3, "the pause of 0.8 s is a breath")
-	assert.Len(t, RemapTranscript(src, plan.Keep).Words, 2, "both words stay in the subtitles")
-}
-
-// TestBuildPlanBySound: with the sound level the phrases keep the sound Whisper's times miss, the pauses become a
-// breath, a filler is cut at the quietest points around it, and every cut point is on the frame grid.
-func TestBuildPlanBySound(t *testing.T) {
-	t.Parallel()
-
-	src := words(word("раз", 1, 1.4), word("два", 1.5, 2.0), word("эээ", 2.1, 2.4), word("три", 2.6, 3.0),
-		word("четыре", 4.5, 5.0))
-	// "два" sounds to 2.05, "три" to 3.2 (an eaten ending), "четыре" from 4.42; the filler is at 2.12–2.38.
-	levels := soundOf(7, [3]float64{1.0, 1.4, testSpeech}, [3]float64{1.5, 2.05, testSpeech},
-		[3]float64{2.12, 2.38, testSpeech}, [3]float64{2.6, 3.2, testSpeech}, [3]float64{4.42, 5.0, testSpeech})
-
-	settings := testSettings()
-	settings.MaxPause, settings.PadBefore, settings.PadAfter = 0.3, defaultPadBefore, defaultPadAfter
-
-	grid := &cutGrid{levels: newSpeechLevels(levels), fps: testFPS}
-	require.NotNil(t, grid.levels)
-
-	plan, err := buildPlan(src, 7, settings, &Edit{}, grid)
-	require.NoError(t, err)
-	assert.True(t, plan.SoundCuts)
-	require.Len(t, plan.Keep, 3)
-
-	for _, iv := range plan.Keep {
-		for _, edge := range []float64{iv.Start, iv.End} {
-			assert.InDelta(t, math.Round(edge*testFPS), edge*testFPS, 0.03, "%.3f on the frame grid", edge)
-		}
-	}
-
-	assert.InDelta(t, 0.9, plan.Keep[0].Start, 1/testFPS+1e-3, "edgeLead before the first sound")
-	assert.Greater(t, plan.Keep[0].End, 2.05, "the tail of «два» is kept")
-	assert.LessOrEqual(t, plan.Keep[0].End, 2.12, "the filler is not")
-	assert.GreaterOrEqual(t, plan.Keep[1].Start, 2.38, "after the filler")
-	assert.Less(t, plan.Keep[1].Start, 2.6)
-	assert.Greater(t, plan.Keep[1].End, 3.2, "the eaten ending of «три» is kept")
-
-	silence := (plan.Keep[1].End - 3.2) + (4.42 - plan.Keep[2].Start)
-	assert.InDelta(t, breathPause, silence, 0.5/testFPS+1e-3, "the pause of 1.2 s is a breath")
-	assert.GreaterOrEqual(t, plan.Keep[1].End-3.2, tailMin-1e-3, "the tail of «три»")
-
-	// Around the filler: at least a breath of silence is left, «два» to its cut and from the cut to «три».
-	around := (plan.Keep[0].End - 2.05) + (2.6 - plan.Keep[1].Start)
-	assert.GreaterOrEqual(t, around, breathPause-1e-3, "a breath around the removed filler")
-	assert.Less(t, plan.Keep[2].Start, 4.42, "the early start of «четыре» is kept")
-	assert.InDelta(t, 5.15, plan.Keep[2].End, 1/testFPS+1e-3, "edgeTail after the last sound")
 }
 
 // TestCutGridAroundBreath: the quietest frame before the next word is right at it (a breath before it is louder), so
@@ -340,177 +272,6 @@ func TestCutGridAroundBreath(t *testing.T) {
 	assert.InDelta(t, 43.0/testFPS, next, 1e-6, "one frame earlier than the quietest, into the breath")
 	assert.GreaterOrEqual(t, next, 1.38, "never into the removed word")
 	assert.GreaterOrEqual(t, (end-1.0)+(1.51-next), breathPause-1e-6, "at least a breath of silence")
-}
-
-// TestCutGridAroundStretchedWords (T3.22): before and after a removed piece Whisper stretched the kept words far into
-// its silence («раз» sounds 0.2–1.0, Whisper says to 2.0; «два» sounds from 4.4, Whisper starts it at 3.8): both
-// middles are in the silence. The joint still leaves a breath, not the 1 s of silence their middles would keep.
-func TestCutGridAroundStretchedWords(t *testing.T) {
-	t.Parallel()
-
-	const (
-		soundEnd   = 1.0
-		soundStart = 4.4
-	)
-
-	levels := soundOf(6, [3]float64{0.2, soundEnd, testSpeech}, [3]float64{2.6, 3.0, testSpeech},
-		[3]float64{soundStart, 5.2, testSpeech})
-	grid := &cutGrid{levels: newSpeechLevels(levels), fps: testFPS}
-	require.NotNil(t, grid.levels)
-
-	settings := testSettings()
-	settings.MaxPause, settings.PadBefore, settings.PadAfter = 0.3, defaultPadBefore, defaultPadAfter
-
-	end, next := grid.around(word("раз", 0.2, 2.0), word("два", 3.8, 4.6), 2.6, 3.0, settings)
-
-	silence := (end - soundEnd) + (soundStart - next)
-	assert.LessOrEqual(t, silence, settings.MaxPause+1e-6, "no long pause at the joint")
-	assert.GreaterOrEqual(t, silence, breathPause-0.5/testFPS-1e-6, "a breath is left")
-	assert.GreaterOrEqual(t, end-soundEnd, tailMin-1e-6, "the tail of «раз»")
-	assert.GreaterOrEqual(t, soundStart-next, leadMin-1e-6, "the lead of «два»")
-	assert.GreaterOrEqual(t, next, 3.0, "never into the removed word")
-
-	// The plan keeps both words in the subtitles: their silent stretched edges are trimmed to the kept pieces.
-	src := words(word("раз", 0.2, 2.0), word("лишнее", 2.6, 3.0), word("два", 3.8, 4.6))
-
-	plan, err := buildPlan(src, 6, settings, &Edit{Remove: []WordRange{{From: 1, To: 1}}}, grid)
-	require.NoError(t, err)
-	require.Len(t, plan.Keep, 2)
-	assert.InDelta(t, end, plan.Keep[0].End, 1e-3)
-	assert.InDelta(t, next, plan.Keep[1].Start, 1e-3)
-
-	assert.Empty(t, RemapTranscript(src, plan.Keep).Words, "both middles are cut")
-
-	reel := RemapTranscript(trimSilentEdges(src, plan.Keep, grid.levels), plan.Keep).Words
-	require.Len(t, reel, 2)
-	assert.Equal(t, "раз", reel[0].Word)
-	assert.Equal(t, "два", reel[1].Word)
-}
-
-// TestCutGridAroundRoomInStretchedWords (T3.26): Whisper stretched the kept words of a joint over the room noise or a
-// breath (over the silence level, under the threshold of speech), not over silence: the word before the cut, the first
-// word of the next piece, or both. The joint is cut by the sound still — no more than MaxPause of quiet between the
-// speech on both sides — and a sound of speech inside a stretched word is never cut off.
-func TestCutGridAroundRoomInStretchedWords(t *testing.T) {
-	t.Parallel()
-
-	const (
-		room      = -52.0 // over the silence level (-55), under the threshold of speech (-44)
-		speechEnd = 1.0
-		firstFrom = 4.4
-		inWordEnd = 1.6 // the end of a sound of speech inside the stretched word
-	)
-
-	tests := []struct {
-		name       string
-		spans      [][3]float64
-		heardEnd   float64
-		heardStart float64
-	}{
-		{
-			name:     "the word before the cut stretched over the room",
-			spans:    [][3]float64{{speechEnd, 2.6, room}},
-			heardEnd: speechEnd, heardStart: firstFrom,
-		},
-		{
-			name:     "the first word of the piece stretched over the room",
-			spans:    [][3]float64{{3.0, firstFrom, room}},
-			heardEnd: speechEnd, heardStart: firstFrom,
-		},
-		{
-			name:     "both stretched over the room",
-			spans:    [][3]float64{{speechEnd, 2.6, room}, {3.0, firstFrom, room}},
-			heardEnd: speechEnd, heardStart: firstFrom,
-		},
-		{
-			name: "a sound of speech inside the stretched word is kept",
-			spans: [][3]float64{
-				{speechEnd, 1.5, room}, {1.5, inWordEnd, testSpeech}, {inWordEnd, 2.6, room}, {3.0, firstFrom, room},
-			},
-			heardEnd: inWordEnd, heardStart: firstFrom,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			spans := append([][3]float64{{0.2, speechEnd, testSpeech}, {2.6, 3.0, testSpeech}, {firstFrom, 5.2, testSpeech}},
-				tt.spans...)
-			grid := &cutGrid{levels: newSpeechLevels(soundOf(6, spans...)), fps: testFPS}
-			require.NotNil(t, grid.levels)
-			require.Greater(t, room, grid.levels.silence, "the room is not silence")
-			require.Less(t, room, grid.levels.threshold, "the room is not speech")
-
-			settings := testSettings()
-			settings.MaxPause, settings.PadBefore, settings.PadAfter = 0.3, defaultPadBefore, defaultPadAfter
-
-			end, next := grid.around(word("раз", 0.2, 2.0), word("два", 3.8, 4.6), 2.6, 3.0, settings)
-
-			silence := (end - tt.heardEnd) + (tt.heardStart - next)
-			assert.LessOrEqual(t, silence, settings.MaxPause+1e-6, "no long pause at the joint")
-			assert.GreaterOrEqual(t, end-tt.heardEnd, tailMin-1e-6, "the speech of «раз» and its tail are kept")
-			assert.GreaterOrEqual(t, tt.heardStart-next, leadMin-1e-6, "the speech of «два» and its lead are kept")
-			assert.GreaterOrEqual(t, next, 3.0, "never into the removed word")
-
-			src := words(word("раз", 0.2, 2.0), word("лишнее", 2.6, 3.0), word("два", 3.8, 4.6))
-
-			plan, err := buildPlan(src, 6, settings, &Edit{Remove: []WordRange{{From: 1, To: 1}}}, grid)
-			require.NoError(t, err)
-			require.Len(t, plan.Keep, 2)
-
-			trimmed := trimSilentEdges(src, plan.Keep, grid.levels)
-			reel := RemapTranscript(trimmed, plan.Keep).Words
-			require.Len(t, reel, 2, "both words stay in the subtitles")
-
-			// A callout set on the start of «два» (Whisper's, in the room) stays with the word.
-			notes := []ScreenNote{{Kind: CalloutNote, Text: "темп", Start: 3.8}}
-			shown := RemapScreenNotes(notesOnTrimmed(notes, src, trimmed), plan.Keep)
-			require.Len(t, shown, 1, "the callout is not lost")
-			assert.InDelta(t, plan.Keep[0].End-plan.Keep[0].Start, shown[0].Start, 1e-3, "at the start of the piece")
-		})
-	}
-}
-
-// TestSilentEdgeQuietEnding (T3.26): a quiet ending up to maxQuietEnding after the last speech of a word is kept; a
-// longer quiet stretch Whisper put into the word is the room: at a pause the edge keeps maxQuietEnding of it, at a
-// joint around a cut it goes back to the speech. A word said quietly all through (no window of speech) keeps its quiet
-// edge.
-func TestSilentEdgeQuietEnding(t *testing.T) {
-	t.Parallel()
-
-	const room = -52.0
-
-	tests := []struct {
-		name     string
-		speechTo float64
-		quietTo  float64
-		atCut    bool
-		expected float64
-	}{
-		{name: "a short quiet ending stays", speechTo: 1.0, quietTo: 1.1, expected: 1.1},
-		{name: "a short quiet ending stays at a cut", speechTo: 1.0, quietTo: 1.1, atCut: true, expected: 1.1},
-		{name: "a long quiet stretch at a pause", speechTo: 1.0, quietTo: 1.8, expected: 1.0 + maxQuietEnding},
-		{name: "a long quiet stretch at a cut", speechTo: 1.0, quietTo: 1.8, atCut: true, expected: 1.0},
-		{name: "a quiet word without speech", speechTo: 0.2, quietTo: 1.8, atCut: true, expected: 1.8},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			levels := newSpeechLevels(soundOf(4, [3]float64{0.2, tt.speechTo, testSpeech},
-				[3]float64{tt.speechTo, tt.quietTo, room}, [3]float64{2.4, 3.4, testSpeech}))
-			require.NotNil(t, levels)
-
-			edge := levels.speechEnd
-			if tt.atCut {
-				edge = levels.cutSpeechEnd
-			}
-
-			assert.InDelta(t, tt.expected, edge(1.8, 0.28, 2.0), 1e-9)
-		})
-	}
 }
 
 // TestPauseKeepsQuietEndings (T3.26): at a pause a quiet fricative of 0.2 s (-48 dBFS, under the threshold of speech)
@@ -573,40 +334,6 @@ func TestCutGridAroundQuietWord(t *testing.T) {
 
 	assert.GreaterOrEqual(t, end, 0.9+tailMin-1e-6, "the quiet word and its tail are kept")
 	assert.LessOrEqual(t, (end-0.9)+(2.7-next), settings.MaxPause+1e-6, "no long pause at the joint")
-}
-
-// TestTrimSilentEdges: only a silent edge cut off a kept word is trimmed; a word cut through its sound (a trim by
-// time), a word with its middle kept and a word with less than minWordSound kept stay as they are.
-func TestTrimSilentEdges(t *testing.T) {
-	t.Parallel()
-
-	levels := newSpeechLevels(soundOf(6, [3]float64{0.2, 1.0, testSpeech}, [3]float64{2.0, 3.0, testSpeech}))
-	require.NotNil(t, levels)
-
-	keep := []Interval{{Start: 0.1, End: 1.1}, {Start: 2.5, End: 2.55}}
-
-	tests := []struct {
-		name     string
-		input    transcription.Word
-		expected transcription.Word
-	}{
-		{name: "the middle kept", input: word("раз", 0.2, 1.0), expected: word("раз", 0.2, 1.0)},
-		{name: "a silent end trimmed", input: word("раз", 0.2, 2.0), expected: word("раз", 0.2, 1.1)},
-		{name: "cut through its sound", input: word("два", 0.9, 2.5), expected: word("два", 0.9, 2.5)},
-		{name: "too little kept", input: word("три", 2.52, 2.9), expected: word("три", 2.52, 2.9)},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			got := trimSilentEdges(words(tt.input), keep, levels)
-			assert.Equal(t, tt.expected, got.Words[0])
-		})
-	}
-
-	src := words(word("раз", 0.2, 2.0))
-	assert.Same(t, src, trimSilentEdges(src, keep, nil), "nothing without levels")
 }
 
 // TestTailKeepsTheDecay: a phrase that dies away into digital silence (a quiet room, a gate on the phone) keeps its
@@ -700,68 +427,4 @@ func TestLevelStatsDigitalSilence(t *testing.T) {
 			assert.InDelta(t, tt.expected, floor, 1e-9)
 		})
 	}
-}
-
-func TestSoundLevelsOf(t *testing.T) {
-	t.Parallel()
-
-	got := soundLevelsOf(soundOf(10, [3]float64{1, 4, testSpeech}, [3]float64{5, 8, testSpeech}))
-	assert.Equal(t, &SoundLevels{NoiseFloor: testFloor, Speech: testSpeech, Threshold: -44, Used: true}, got)
-
-	flat := soundLevelsOf(soundOf(5, [3]float64{0, 5, testSpeech}))
-	require.NotNil(t, flat)
-	assert.False(t, flat.Used)
-	assert.Nil(t, soundLevelsOf(nil))
-}
-
-func TestLongPauses(t *testing.T) {
-	t.Parallel()
-
-	levels := newSpeechLevels(soundOf(10, [3]float64{0.5, 1, testSpeech}, [3]float64{1.2, 2, testSpeech},
-		[3]float64{2.5, 3, testSpeech}, [3]float64{6, 7, testSpeech}))
-	require.NotNil(t, levels)
-
-	tests := []struct {
-		name     string
-		input    []Interval
-		expected int
-	}{
-		{name: "0.2 s stays short, 0.5 s is long", input: []Interval{{Start: 0.4, End: 3.2}}, expected: 1},
-		{name: "the silence at the edges does not count", input: []Interval{{Start: 0, End: 1.1}}, expected: 0},
-		{
-			name:     "across a joint: 0.2 + 0.25 s of silence on both sides",
-			input:    []Interval{{Start: 0.4, End: 3.2}, {Start: 5.75, End: 7}},
-			expected: 2,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, tt.expected, levels.longPauses(tt.input))
-		})
-	}
-}
-
-func TestCountLongPausesByWords(t *testing.T) {
-	t.Parallel()
-
-	reel := []transcription.Word{word("раз", 0, 0.4), word("два", 0.6, 1), word("три", 1.5, 2)}
-
-	assert.Equal(t, 1, countLongPauses(&Plan{}, nil, reel))
-}
-
-func TestDefaultMargins(t *testing.T) {
-	t.Parallel()
-
-	settings := newTestService(t, &fakeMedia{}).DefaultSettings()
-
-	assert.InDelta(t, 0.12, settings.PadBefore, 1e-9)
-	assert.InDelta(t, 0.18, settings.PadAfter, 1e-9)
-	assert.InDelta(t, settings.PadBefore+settings.PadAfter, effectiveSettings(Settings{
-		MaxPause: 0.3, PadBefore: settings.PadBefore, PadAfter: settings.PadAfter,
-	}).PadBefore+effectiveSettings(Settings{
-		MaxPause: 0.3, PadBefore: settings.PadBefore, PadAfter: settings.PadAfter,
-	}).PadAfter, 1e-9, "they fit the default threshold of 0.3 s and are not shrunk")
 }

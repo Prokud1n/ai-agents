@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode"
@@ -15,13 +13,12 @@ import (
 // Rendered video: H.264 + AAC in MP4, the picture size and orientation of the source are kept (no scaling;
 // a phone's rotation tag is applied by the decoder, so a vertical clip stays 9:16).
 const (
-	videoCodec     = "libx264"
-	videoPreset    = "veryfast"
-	videoCRF       = "20" // visually lossless for a draft that is cut again later
-	videoPixFmt    = "yuv420p"
-	renderACodec   = "aac"
-	renderABitrate = "192k"
-	renderFormat   = "mp4"
+	videoCodec   = "libx264"
+	videoPreset  = "veryfast"
+	videoCRF     = "20" // visually lossless for a draft that is cut again later
+	videoPixFmt  = "yuv420p"
+	renderACodec = "aac"
+	renderFormat = "mp4"
 
 	filterPrecision = 6 // microseconds: frame edges like 1/30 s must not be rounded to milliseconds
 	// frameTolerance (of an output frame) is how much earlier the video is moved before fps with round=up: a frame
@@ -87,49 +84,6 @@ type SourceFrame struct {
 	Height int
 	// BytesPerSample: 1 for 8-bit video, 2 for 10- and 12-bit.
 	BytesPerSample int
-}
-
-// RenderSegments re-encodes the given fragments of src one after another into dst (MP4 regardless of its
-// extension). Cuts are frame- and sample-accurate: the source is decoded and trimmed, never stream-copied
-// from keyframes. The filter graph goes through a temporary file, so hundreds of segments do not hit
-// the limit of one command-line argument.
-func (r *Runner) RenderSegments(ctx context.Context, src, dst string, segments []Segment, opts RenderOptions) error {
-	if len(segments) == 0 {
-		return fmt.Errorf("failed to render: %w", errNoSegments)
-	}
-
-	in, out, err := localFiles(src, dst)
-	if err != nil {
-		return err
-	}
-
-	if opts, _, err = r.fitLoudness(ctx, in, segments, opts); err != nil {
-		return err
-	}
-
-	dir, err := os.MkdirTemp("", filterDirPattern)
-	if err != nil {
-		return fmt.Errorf("failed to create filter dir: %w", err)
-	}
-
-	defer func() { _ = os.RemoveAll(dir) }() // best effort: a few bytes in the temp dir
-
-	graph := filepath.Join(dir, filterFileName)
-	if err := os.WriteFile(graph, []byte(segmentsFilter(segments, opts)), filterFileMode); err != nil {
-		return fmt.Errorf("failed to write filter graph: %w", err)
-	}
-
-	major, err := r.majorVersion(ctx)
-	if err != nil {
-		return err
-	}
-
-	inputs := cutInputArgs(in, groupSegments(segments, opts))
-	if _, err := r.run(ctx, r.ffmpegPath, renderSegmentsArgs(inputs, out, graph, major), nil); err != nil {
-		return fmt.Errorf("failed to render segments: %w", err)
-	}
-
-	return nil
 }
 
 // majorVersion reads the first line of "ffmpeg -version": the head of the output is kept, because a static
@@ -198,23 +152,6 @@ func parseRational(s string) (Rational, error) {
 	return Rational{Num: n, Den: d}, nil
 }
 
-// renderSegmentsArgs reads the filter graph from a local file; graph is our own temporary file. inputs are the
-// inputs of the cut (cutInputArgs).
-func renderSegmentsArgs(inputs []string, dst, graph string, ffmpegMajor int) []string {
-	args := append(commonArgs(), inputs...)
-
-	args = append(args, filterFileArgs(graph, ffmpegMajor)...)
-	args = append(args,
-		mapFlag, "[v]", mapFlag, "[a]",
-		videoCodecFlag, videoCodec, "-preset", videoPreset, "-crf", videoCRF, "-pix_fmt", videoPixFmt,
-		audioCodecFlag, renderACodec, "-b:a", renderABitrate,
-		"-movflags", "+faststart",
-		formatFlag, renderFormat,
-	)
-
-	return append(args, dst)
-}
-
 // filterFileArgs read the filter graph from a file, with the option of the ffmpeg version.
 func filterFileArgs(graph string, ffmpegMajor int) []string {
 	if ffmpegMajor >= fileOptionMajor {
@@ -222,31 +159,6 @@ func filterFileArgs(graph string, ffmpegMajor int) []string {
 	}
 
 	return []string{"-filter_complex_script", graph}
-}
-
-// segmentsFilter builds a filter graph that decodes each stream of every input once (an input per group of
-// neighbouring segments, groupSegments; one input for segments near one another), splits it into one branch per
-// segment, trims every branch, resets its timestamps, fades its audio edges and concatenates the pieces
-// (one input, 30 fps, fade 0.01, audio starting at 0.1 s):
-//
-//	[0:v:0]setpts=PTS-0.104167/TB,fps=fps=30/1:start_time=0:round=up,settb=1/30,split=1[s0];
-//	[0:a:0]asetpts=PTS-0.100000/TB,asplit=1[t0];
-//	[s0]trim=start_pts=30:end_pts=60,setpts=PTS-STARTPTS[v0];
-//	[t0]atrim=start=1.000000:end=2.000000,asetpts=PTS-STARTPTS,
-//	afade=t=in:st=0:d=0.010000,afade=t=out:st=0.990000:d=0.010000[a0];
-//	[v0][a0]concat=n=1:v=1:a=1[v][a]
-//
-// split/asplit matter: referencing [0:v:0] once per segment makes ffmpeg queue decoded frames for every
-// branch, gigabytes for a 1080p clip. With a frame rate the picture is made constant (fps) and counted in
-// frames (settb=1/fps). round=up puts a source frame on the first output frame at or after it, so output frame k
-// shows the source frame of time k/fps, never a later one: 60 → 30 fps keeps the source frames 0, 2, 4…
-// (round=down kept 1, 3, 5…, the picture 1/60 s ahead of the sound); the video is moved frameTolerance of a frame
-// earlier for timestamps rounded up by the container (the sound is not). The video is trimmed by frame numbers,
-// so a segment on the frame grid holds exactly
-// as many frames as its audio lasts, with no rounding of timestamps in seconds.
-// Only numbers come from the caller, so nothing in the graph can be injected.
-func segmentsFilter(segments []Segment, opts RenderOptions) string {
-	return segmentsGraph(segments, opts, "v", "a")
 }
 
 // segmentsGraph is segmentsFilter with the given labels of the concatenated video and audio. Each group of

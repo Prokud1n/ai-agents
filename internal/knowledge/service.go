@@ -189,7 +189,7 @@ func (s *Service) Delete(ctx context.Context, source string) error {
 }
 
 // SaveCorrection stores the trainer's correction. It is saved even when embeddings are unavailable:
-// it then has no vector until Reembed, and is found only by FindSimilarCorrections' fallback.
+// it then has no vector until Reembed.
 func (s *Service) SaveCorrection(ctx context.Context, input *SaveCorrectionData) (Correction, error) {
 	data, err := normalizeCorrectionData(input)
 	if err != nil {
@@ -212,32 +212,6 @@ func (s *Service) SaveCorrection(ctx context.Context, input *SaveCorrectionData)
 	s.log.InfoContext(ctx, "knowledge: saved correction", "correction_id", c.ID, "agent", c.Agent, "task_kind", c.TaskKind)
 
 	return c, nil
-}
-
-// FindSimilarCorrections returns the agent's corrections closest to the query, for few-shot examples.
-// If the query is empty or cannot be embedded, the most recent corrections are returned instead.
-func (s *Service) FindSimilarCorrections(ctx context.Context, data FindSimilarCorrectionsData) ([]Correction, error) {
-	filter := &FindSimilarCorrectionsData{Agent: strings.TrimSpace(data.Agent), TaskKind: strings.TrimSpace(data.TaskKind)}
-	if filter.Agent == "" {
-		return nil, fmt.Errorf("agent is required to find corrections: %w", ErrValidation)
-	}
-
-	limit := normalizeLimit(data.Limit)
-
-	query := strings.TrimSpace(data.Query)
-	if query == "" {
-		return s.repo.FindRecentCorrections(ctx, filter, limit)
-	}
-
-	vector, err := s.embedOne(ctx, query)
-	if err != nil {
-		s.log.ErrorContext(ctx, "knowledge: failed to embed corrections query, using recent corrections",
-			"error", err, "agent", filter.Agent, "task_kind", filter.TaskKind)
-
-		return s.repo.FindRecentCorrections(ctx, filter, limit)
-	}
-
-	return s.repo.FindSimilarCorrections(ctx, vector, s.embedder.Model(), filter, limit)
 }
 
 // Reembed fills in missing vectors and replaces vectors of other models with the current one:

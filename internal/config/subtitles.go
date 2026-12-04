@@ -11,8 +11,6 @@ import (
 type Subtitles struct {
 	// Directory with the subtitle fonts (TTF/OTF); relative to the working directory. The media image sets /app/fonts.
 	FontsDir string `env:"SUBTITLES_FONTS_DIR" envDefault:"assets/fonts"`
-	// YAML style file (brand book); empty means the built-in style (assets/subtitles/style.yaml shows it).
-	StyleFile string `env:"SUBTITLES_STYLE_FILE"`
 }
 
 // SubtitlesCommand is the config of reel measure and reel frames: ffmpeg and the subtitle settings only.

@@ -1,12 +1,12 @@
 package subtitles
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
-
-	"github.com/Prokud1n/ai-agents/internal/editjob"
 )
 
 const (
@@ -14,24 +14,49 @@ const (
 	// middleLeftAlignment and middleRightAlignment are ASS \an4 and \an6: the top line stands by its middle.
 	middleLeftAlignment  = 4
 	middleRightAlignment = 6
+	// maxTopbarRunes is the longest text of the top line.
+	maxTopbarRunes = 40
 )
+
+// ErrInvalidTopbar: a text of the top line that is longer than maxTopbarRunes or has a character that is not printable
+// or is markup ({ } \ < >).
+var ErrInvalidTopbar = errors.New("invalid top line text")
+
+// CheckTopbar checks a text of the top line (REELS_TOPBAR_LEFT, REELS_TOPBAR_RIGHT): empty (nothing drawn), or at most
+// 40 printable characters without { } \ < > (no line breaks, invisible characters or ASS markup reach the document).
+func CheckTopbar(text string) error {
+	if text == "" {
+		return nil
+	}
+
+	bad := strings.ContainsFunc(text, func(r rune) bool {
+		return !unicode.IsPrint(r) || strings.ContainsRune(`{}\<>`, r)
+	})
+
+	if bad || utf8.RuneCountInString(text) > maxTopbarRunes {
+		return fmt.Errorf("top line text %q must be 1-%d printable characters without { } \\ < >: %w", text,
+			maxTopbarRunes, ErrInvalidTopbar)
+	}
+
+	return nil
+}
 
 // TopbarStyle is the look and the place of the top line over the whole reel, as the interface of a camera: a text at
 // the left edge (REELS_TOPBAR_LEFT, «tg: @ana_prokudina») and one at the right edge (REELS_TOPBAR_RIGHT, «2x»), small
 // translucent gray, their middle at Y, Side px from the edges; a text wider than MaxWidth is squeezed.
 type TopbarStyle struct {
-	TextStyle `yaml:",inline"`
+	TextStyle
 
-	Enabled bool `yaml:"enabled"`
+	Enabled bool
 	// RightSize is the size of the right text («2x» is larger in her reels); 0: size.
-	RightSize int `yaml:"right_size"`
+	RightSize int
 	// Y is the middle of the line, px from the top of the frame.
-	Y        int `yaml:"y"`
-	Side     int `yaml:"side"`
-	MaxWidth int `yaml:"max_width"`
+	Y        int
+	Side     int
+	MaxWidth int
 	// CharWidth is the average width of a character in font sizes, for the estimate of a text's width.
-	CharWidth float64 `yaml:"char_width"`
-	Shadow    Border  `yaml:"shadow"`
+	CharWidth float64
+	Shadow    Border
 }
 
 // defaultTopbar is the top line of the trainer's reel: Manrope Regular, the left text 32 px letters and «2x» 42 px,
@@ -57,82 +82,6 @@ func (t *TopbarStyle) rightSize() int {
 	return t.Size
 }
 
-// validateTopbar checks the look of the top line and, when it is on, its place.
-func validateTopbar(s *Style) []error {
-	t := &s.Topbar
-	errs := validateText("topbar", &t.TextStyle)
-
-	if t.RightSize != 0 && (t.RightSize < minFontSize || t.RightSize > maxFontSize) {
-		errs = append(errs, fmt.Errorf("topbar.right_size must be 0 (topbar.size) or %d..%d", minFontSize, maxFontSize))
-	}
-
-	if t.Side < SafeZoneLeft || t.Side > maxSideMargin || t.MaxWidth < minHandleWidth || t.MaxWidth > FrameWidth/2 {
-		errs = append(errs, fmt.Errorf("topbar.side must be %d..%d and topbar.max_width %d..%d", SafeZoneLeft,
-			maxSideMargin, minHandleWidth, FrameWidth/2))
-	}
-
-	if t.CharWidth < minCharWidth || t.CharWidth > maxCharWidth {
-		errs = append(errs, fmt.Errorf("topbar.char_width must be %.1f..%.1f", minCharWidth, maxCharWidth))
-	}
-
-	if t.Y < SafeZoneTop || t.Y > FrameHeight-SafeZoneBottom {
-		errs = append(errs, fmt.Errorf("topbar.y must be %d..%d", SafeZoneTop, FrameHeight-SafeZoneBottom))
-	}
-
-	if err := validateBorder("topbar.shadow", t.Shadow); err != nil {
-		errs = append(errs, err)
-	}
-
-	if len(errs) > 0 || !t.Enabled {
-		return errs
-	}
-
-	return validateTopbarPlace(s)
-}
-
-// validateTopbarPlace: the top line stays below the Instagram bar and above the buttons on the right (it stands closer
-// to the edges than the side margins), clear of the hook, the headings, the subtitles or the words, the titles and the
-// handle.
-func validateTopbarPlace(s *Style) []error {
-	var errs []error
-
-	top, bottom := s.topbarSpan()
-	if top < SafeZoneTop || bottom > rightButtonsTop {
-		errs = append(errs, fmt.Errorf("top line (%d..%d px) must stay below the Instagram top bar (%d px) and above "+
-			"the buttons on the right (%d px)", top, bottom, SafeZoneTop, rightButtonsTop))
-	}
-
-	others := map[string]rect{
-		hookPlaceName:   band(s.hookSpan()),
-		titlesPlaceName: band(s.titleSpan()),
-	}
-
-	if s.Section.Enabled {
-		others["the section headings"] = band(s.sectionSpan())
-	}
-
-	if s.Handle.Enabled {
-		others["the handle"] = s.handleRect()
-	}
-
-	if s.wordMode() {
-		others[wordsPlaceName] = s.wordBoxRect()
-	} else {
-		for i, span := range s.phraseSpans() {
-			others[[]string{subtitlesPlaceName, shiftedPlaceName}[i]] = band(span[0], span[1])
-		}
-	}
-
-	for _, name := range sortedKeys(others) {
-		if other := others[name]; band(top, bottom).overlaps(other) {
-			errs = append(errs, fmt.Errorf("top line (%d..%d px) overlaps %s (%d..%d px): move topbar.y", top, bottom,
-				name, other.top, other.bottom))
-		}
-	}
-
-	return errs
-}
-
 // topbarSpan is the band of the top line: the larger of its sizes with the line spacing, around Y.
 func (s *Style) topbarSpan() (top, bottom int) {
 	t := &s.Topbar
@@ -142,7 +91,7 @@ func (s *Style) topbarSpan() (top, bottom int) {
 }
 
 // topbarEvents are the texts of the top line from the start of the reel to end, fading out over fadeOut ms: each
-// that is set and passes editjob.CheckTopbar, when the style has the line. A text wider than topbar.max_width is
+// that is set and passes CheckTopbar, when the style has the line. A text wider than topbar.max_width is
 // squeezed; the text is escaped like speech.
 func topbarEvents(branding *Branding, end float64, fadeOut int, style *Style) string {
 	t := &style.Topbar
@@ -166,7 +115,7 @@ func topbarEvents(branding *Branding, end float64, fadeOut int, style *Style) st
 	var b strings.Builder
 
 	for _, side := range sides {
-		if side.text == "" || editjob.CheckTopbar(side.text) != nil {
+		if side.text == "" || CheckTopbar(side.text) != nil {
 			continue
 		}
 

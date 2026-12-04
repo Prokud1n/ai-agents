@@ -225,7 +225,6 @@ func TestSummarize(t *testing.T) {
 			assert.Equal(t, since, got.Since)
 			assert.Equal(t, tt.rows, got.Rows)
 			assert.Equal(t, tt.expected, got.Total)
-			assert.Equal(t, FormatUSD(tt.expected.CostNano), got.Total.CostUSD())
 		})
 	}
 }

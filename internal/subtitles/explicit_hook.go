@@ -8,8 +8,7 @@ import (
 
 // The hook and the topic of reel render (W2.2): larger than the product's hook, with a dark soft shadow, as in the
 // trainer's reel (its capitals about 90 px high, a line up to about 90 % of the width); the subtitles shown with them
-// stand under their lines. The product's style (BurnSubtitles, style.yaml) does not change: these are the explicit
-// path's own (ExplicitStyle).
+// stand under their lines (ExplicitStyle over DefaultStyle).
 const (
 	// explicitHookGrowth: the hook of reel render is this much larger than the trainer's style's.
 	explicitHookGrowth = 1.25

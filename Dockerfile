@@ -25,7 +25,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out-media/transcribe ./cmd/transcribe
 
 # Media image: ffmpeg (with libass), the subtitle fonts and transcribe. Build with `docker build --target media .`
-# The entrypoint is transcribe. CI (job media-image) runs the ffmpeg tests of roughcut and subtitles against the
+# The entrypoint is transcribe. CI (job media-image) runs the ffmpeg tests of the ffmpeg runner and subtitles against the
 # ffmpeg of this image.
 # alpine:3.24
 FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS media
@@ -37,13 +37,8 @@ RUN apk add --no-cache "ffmpeg=~8.1" && \
     install -d -o 65532 -g 65532 /work
 
 COPY --from=build-media /out-media/ /app/
-# Subtitle fonts with their OFL licenses, the default style for reference (assets/subtitles/style.yaml: the trainer's
-# style), the reference reels' style of T3.17 (SUBTITLES_STYLE_FILE=/app/subtitles-style-words.yaml) and the phrase
-# style of before (SUBTITLES_STYLE_FILE=/app/subtitles-style-phrase.yaml).
+# Subtitle fonts with their OFL licenses.
 COPY assets/fonts/ /app/fonts/
-COPY assets/subtitles/style.yaml /app/subtitles-style.yaml
-COPY assets/subtitles/style-words.yaml /app/subtitles-style-words.yaml
-COPY assets/subtitles/style-phrase.yaml /app/subtitles-style-phrase.yaml
 ENV SUBTITLES_FONTS_DIR=/app/fonts
 
 USER 65532:65532

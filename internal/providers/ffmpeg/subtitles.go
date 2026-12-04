@@ -91,24 +91,21 @@ type BurnSubtitlesData struct {
 	// ToneMap converts an HDR (HLG/PQ) picture to SDR bt709 after scaling it to the output size (MediaInfo.HDR).
 	ToneMap bool
 	// Cut, if set, keeps only its fragments of the input, one after another, in the same pass: the video is
-	// decoded and encoded once, the rough cut, the subtitles and the export are one ffmpeg run. The subtitles must
-	// then be on the timeline of the cut (roughcut.RemapTranscript). It needs Dir: the graph is written there.
+	// decoded and encoded once, the cut, the subtitles and the export are one ffmpeg run. The subtitles must then be on
+	// the timeline of the cut. It needs Dir: the graph is written there.
 	Cut *Cut
 }
 
-// Cut is the rough cut of a render: the kept fragments and how they are cut (see RenderSegments).
+// Cut is the cut of a render: the kept fragments and how they are cut.
 type Cut struct {
 	Segments []Segment
 	Options  RenderOptions
-	// Zoom, if set, changes the framing at the joints (a talking head); it works on the output frame, after the fit
-	// and the tone mapping, and under the shade and the subtitles, which stay where they are.
-	Zoom *Zoom
 	// Grade, if set, colours the output frame as the trainer's reels (a talking head): after the fit, the tone mapping
-	// and the zoom, under the shade and the subtitles, which keep their colour.
+	// and the framing, under the shade and the subtitles, which keep their colour.
 	Grade *Grade
 	// Framing, if set (reel render), is the scale of every span of the reel and its black-and-white spans, decided by
-	// the editor agent: the scales replace Zoom (it must be nil), on the output frame after the fit and the tone mapping;
-	// the black and white goes after the grade, so the teaser has no warmth.
+	// the editor agent: on the output frame after the fit and the tone mapping, under the shade and the subtitles; the
+	// black and white goes after the grade, so the teaser has no warmth.
 	Framing []FrameSpan
 }
 
@@ -365,32 +362,19 @@ func frameGraph(data *BurnSubtitlesData, input string) (string, error) {
 		"[base][shade]overlay=x=0:y=" + y + "," + subtitles, nil
 }
 
-// cutPictureGraph is what a cut does to the output frame: the zoom at the joints (or the framing of a reel), then the
-// grade (both empty if unset); the shadow of the top of the zoomed pieces is laid over their spans (Grade.ZoomTop).
+// cutPictureGraph is what a cut does to the output frame: the framing of a reel, then the grade (both empty if unset);
+// the shadow of the top of the zoomed pieces is laid over their spans (Grade.ZoomTop).
 func cutPictureGraph(cut *Cut, width, height int) (string, error) {
 	var graph, zoomed string
 
 	if cut.Framing != nil {
-		if cut.Zoom != nil {
-			return "", fmt.Errorf("framing with a jump-cut zoom: %w", ErrInvalidFraming)
-		}
-
 		if err := validateFraming(cut.Framing); err != nil {
 			return "", err
 		}
 
 		graph = framingZoomGraph(cut.Framing, cut.Options.FrameRate, width, height)
-		// The spans shown closer get the shadow of the top of the zoomed pieces (Grade.ZoomTop, W2.2), as Cut.Zoom does.
+		// The spans shown closer get the shadow of the top of the zoomed pieces (Grade.ZoomTop, W2.2).
 		zoomed = spansEnable(cut.Framing, cut.Options.FrameRate, func(s FrameSpan) bool { return roundZoom(s.Zoom) > 1 })
-	}
-
-	if cut.Zoom != nil {
-		zoom, err := zoomGraph(cut, width, height)
-		if err != nil {
-			return "", err
-		}
-
-		graph, zoomed = zoom, zoomEnable(cut)
 	}
 
 	if cut.Grade != nil {

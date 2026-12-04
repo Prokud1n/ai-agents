@@ -26,12 +26,3 @@ type SaveCorrectionData struct {
 	Corrected string
 	Comment   string
 }
-
-// FindSimilarCorrectionsData looks for the agent's corrections similar to Query (usually the new draft
-// or the task). Agent is required; an empty TaskKind matches any.
-type FindSimilarCorrectionsData struct {
-	Query    string
-	Agent    string
-	TaskKind string
-	Limit    int // default 5, at most 20
-}

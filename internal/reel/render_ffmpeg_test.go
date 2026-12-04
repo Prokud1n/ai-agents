@@ -154,10 +154,8 @@ func renderSyntheticOf(
 	cutPath := filepath.Join(round, CutFile)
 	require.NoError(t, os.WriteFile(cutPath, []byte(cut), FileMode))
 
-	burner, err := subtitles.NewService(runner, &config.Subtitles{FontsDir: testFonts()}, log)
-	require.NoError(t, err)
-
-	renderer := NewRenderer(runner, burner, &config.Reel{TopbarLeft: "tg: test", TopbarRight: "2x"}, &config.Subtitles{}, log)
+	burner := subtitles.NewService(runner, &config.Subtitles{FontsDir: testFonts()}, log)
+	renderer := NewRenderer(runner, burner, &config.Reel{TopbarLeft: "tg: test", TopbarRight: "2x"}, log)
 	started := time.Now()
 	result, err = renderer.Render(t.Context(), &RenderData{Cut: cutPath, Out: round})
 	require.NoError(t, err)
