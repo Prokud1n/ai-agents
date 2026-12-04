@@ -102,6 +102,10 @@ type HookStyle struct {
 	// HideRepeat: a phrase subtitle that repeats the hook (the trainer says the hook right after it) is not shown
 	// (hideHookRepeat).
 	HideRepeat bool `yaml:"hide_repeat"`
+
+	// fitMargin: the lines are fitted to the room as if this many times wider (fitScaleOf); 0 — as estimated (the
+	// product's style). Not in the style file: the explicit path's (ExplicitStyle, explicitWidthMargin).
+	fitMargin float64
 }
 
 // hookMaxLines is how many lines the hook (and a block of the screen notes) takes at most.

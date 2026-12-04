@@ -19,8 +19,8 @@ const MaxTeaserDuration = 3.5
 func WidthErrors(cut *Cut) []error {
 	var errs []error
 
-	check := func(field, prefix, line string) {
-		fit := subtitles.FitExplicitLine(line)
+	check := func(field, prefix, line string, typewriter bool) {
+		fit := subtitles.FitExplicitLine(line, typewriter)
 		if fit.Fits() {
 			return
 		}
@@ -33,7 +33,7 @@ func WidthErrors(cut *Cut) []error {
 
 	if h := cut.Opening.Hook; h != nil {
 		for i, line := range h.Lines {
-			check("opening.hook.lines["+strconv.Itoa(i)+"]", "", line)
+			check("opening.hook.lines["+strconv.Itoa(i)+"]", "", line, h.Animation == TypewriterHookAnimation)
 		}
 	}
 
@@ -49,7 +49,7 @@ func WidthErrors(cut *Cut) []error {
 				prefix = "line " + strconv.Itoa(k+1) + ": "
 			}
 
-			check(indexField("titles", i)+".text", prefix, line)
+			check(indexField("titles", i)+".text", prefix, line, false)
 		}
 	}
 

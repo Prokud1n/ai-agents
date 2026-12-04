@@ -87,6 +87,62 @@ func underHook(s TimelineSubtitle, hook *TimelineHook) TimelineSubtitle {
 	return out
 }
 
+// clearTexts keeps the hook with its lines and the topic title off the subtitles shown with them for less than
+// UnderHookMinOverlap (W2.3 review: such a subtitle stands at its own place, about 455 px, over the lines of the hook
+// for up to 7 frames): the text ends when such a subtitle starts (or starts when it ends) — render shortens its fade
+// to fit, the frame of the select animation and the zoom of the hook keep their time —, timeline.json has the times
+// the texts are shown. Then the subtitles shown with the hook are marked under it (underHook).
+func clearTexts(
+	hook *TimelineHook,
+	titles []TimelineTitle,
+	subs []TimelineSubtitle,
+) (*TimelineHook, []TimelineTitle, []TimelineSubtitle) {
+	shown := hook
+	if hook != nil && len(hook.Lines) > 0 {
+		cleared := *hook
+		cleared.ReelStart, cleared.ReelEnd = clearOf(hook.ReelStart, hook.ReelEnd, subs)
+		shown = &cleared
+	}
+
+	outTitles := make([]TimelineTitle, 0, len(titles))
+
+	for _, t := range titles {
+		if t.Kind == TopicTitleKind {
+			t.ReelStart, t.ReelEnd = clearOf(t.ReelStart, t.ReelEnd, subs)
+		}
+
+		outTitles = append(outTitles, t)
+	}
+
+	outSubs := make([]TimelineSubtitle, 0, len(subs))
+	for _, s := range subs {
+		outSubs = append(outSubs, underHook(s, shown))
+	}
+
+	return shown, outTitles, outSubs
+}
+
+// clearOf is the time from start to end without the subtitles shown in it for less than UnderHookMinOverlap: it ends
+// when one starts inside it, starts when one ends inside it.
+func clearOf(start, end float64, subs []TimelineSubtitle) (from, to float64) {
+	from, to = start, end
+
+	for _, s := range subs {
+		overlap := min(s.ReelEnd, to) - max(s.ReelStart, from)
+		if overlap <= 0 || overlap >= UnderHookMinOverlap-timeEpsilon {
+			continue
+		}
+
+		if s.ReelStart > from {
+			to = min(to, s.ReelStart)
+		} else {
+			from = max(from, s.ReelEnd)
+		}
+	}
+
+	return from, max(to, from)
+}
+
 // hookTime is when the hook is shown: from the start of the main part for HookDuration of its phrase (to the end of
 // the word hook.until), the end on the frame grid, never past the reel.
 func hookTime(cut *Cut, t *Transcript, l *reelLayout, rate float64) *TimelineHook {

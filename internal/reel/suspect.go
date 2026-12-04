@@ -16,9 +16,13 @@ const (
 	// levels.json, the quiet endings over it) at least this long, seconds, is between them; a shorter dip is the
 	// closure of a stop.
 	SuspectGap = 0.08
-	// SuspectStretch: a word longer than this many times its expected length (ExpectedWordDuration) is suspect: a
-	// repeat or a stretched sound — or Whisper stretched the word over a pause (no sound of a repeat in it then).
+	// SuspectStretch: a word whose sound is longer than this many times its expected length (ExpectedWordDuration)
+	// is suspect: a repeat or a stretched sound. The sound, not Whisper's time: Whisper stretches short words 0.3–0.6 s
+	// into the silence around them.
 	SuspectStretch = 2.0
+	// suspectEdge: a run of speech at an edge of the word shorter than this, seconds, is the tail or the start of the
+	// word next to it (Whisper's edges are off by tens of milliseconds), not a burst of the word.
+	suspectEdge = 0.1
 	// suspectBase and suspectPerLetter make the expected length of a word: about 0.4 s for a word of four letters, as
 	// the trainer speaks.
 	suspectBase      = 0.15
@@ -41,9 +45,10 @@ func ExpectedWordDuration(word string) float64 {
 }
 
 // MarkSuspects is the transcript with Bursts and Suspect of every word measured on the levels of the source (the ids,
-// the times and the texts are as they are): bursts of speech apart by SuspectGap (wordBursts; none without the
-// contrast of the levels), a word longer than SuspectStretch times ExpectedWordDuration. A long vowel said without a
-// silence in it has one burst: it is suspect only by its length.
+// the times and the texts are as they are): bursts of speech apart by SuspectGap (wordBursts), a word whose sound
+// (from its first to its last window of speech; Whisper's time without the contrast of the levels) is longer than
+// SuspectStretch times ExpectedWordDuration. A long vowel said without a silence in it has one burst: it is suspect
+// only by its length.
 func MarkSuspects(t *Transcript, levels *Levels) *Transcript {
 	out := *t
 	out.Words = make([]Word, 0, len(t.Words))
@@ -52,11 +57,12 @@ func MarkSuspects(t *Transcript, levels *Levels) *Transcript {
 		marked := w
 		marked.Bursts = 0
 
-		if n := wordBursts(levels, w.Start, w.End); n >= suspectBursts {
-			marked.Bursts = n
+		bursts, sound := wordBursts(levels, w.Start, w.End)
+		if bursts >= suspectBursts {
+			marked.Bursts = bursts
 		}
 
-		marked.Suspect = marked.Bursts > 0 || w.End-w.Start > SuspectStretch*ExpectedWordDuration(w.Word)
+		marked.Suspect = marked.Bursts > 0 || sound > SuspectStretch*ExpectedWordDuration(w.Word)
 		out.Words = append(out.Words, marked)
 	}
 
@@ -76,19 +82,21 @@ func SuspectCount(t *Transcript) int {
 	return n
 }
 
-// wordBursts is the number of the bursts of speech in [start, end): the windows of speech as reel render counts them
-// (over the threshold of SpeechOptions, roughcut.HeardSpeech without the clicks), a new burst after a silence of at
-// least SuspectGap at or under the ending level; 0 without the contrast of the levels.
-func wordBursts(levels *Levels, start, end float64) int {
+// wordBursts is the number of the bursts of speech in [start, end) and how long its sound is, seconds (from the
+// start of its first window of speech to the end of its last one): the windows of speech as reel render counts them
+// (over the threshold of SpeechOptions, roughcut.HeardSpeech without the clicks), without the runs at an edge shorter
+// than suspectEdge (the word next to it); a new burst after a silence of at least SuspectGap at or under the ending
+// level. Without the contrast of the levels: no bursts, the sound is Whisper's time.
+func wordBursts(levels *Levels, start, end float64) (bursts int, sound float64) {
 	if levels == nil || !levels.Contrast || levels.Window <= 0 {
-		return 0
+		return 0, end - start
 	}
 
 	first := max(int(math.Floor(start/levels.Window)), 0)
 	last := min(int(math.Ceil(end/levels.Window)), len(levels.DB))
 
 	if first >= last {
-		return 0
+		return 0, 0
 	}
 
 	// A levels.json of before W1.6 has other thresholds: both are counted of the floor and the loud speech.
@@ -101,17 +109,34 @@ func wordBursts(levels *Levels, start, end float64) int {
 		over[i] = v > threshold
 	}
 
-	gap := int(math.Round(SuspectGap / levels.Window))
-	bursts, seen, run, longest := 0, false, 0, 0
+	speech := withoutEdgeRuns(roughcut.HeardSpeech(over, levels.Window, nil),
+		int(math.Round(suspectEdge/levels.Window)))
+	bursts, from, to := countBursts(speech, db, ending, int(math.Round(SuspectGap/levels.Window)))
+	if bursts == 0 {
+		return 0, 0
+	}
 
-	for i, speech := range roughcut.HeardSpeech(over, levels.Window, nil) {
+	return bursts, float64(to-from) * levels.Window
+}
+
+// countBursts counts the runs of the windows of speech apart by a silence of at least gap windows at or under the
+// ending level; from and to are the first window of speech and the one after the last.
+func countBursts(speech []bool, db []float64, ending float64, gap int) (bursts, from, to int) {
+	seen, run, longest := false, 0, 0
+	from, to = -1, -1
+
+	for i, s := range speech {
 		switch {
-		case speech:
+		case s:
 			if !seen || longest >= gap {
 				bursts++
 			}
 
-			seen, run, longest = true, 0, 0
+			if !seen {
+				from = i
+			}
+
+			seen, run, longest, to = true, 0, 0, i+1
 		case db[i] <= ending:
 			run++
 			longest = max(longest, run)
@@ -120,5 +145,29 @@ func wordBursts(levels *Levels, start, end float64) int {
 		}
 	}
 
-	return bursts
+	return bursts, from, to
+}
+
+// withoutEdgeRuns is the windows of speech without a run that touches the first or the last window and is shorter
+// than shortest windows.
+func withoutEdgeRuns(speech []bool, shortest int) []bool {
+	out := append([]bool{}, speech...)
+
+	drop := func(from, step int) {
+		n := 0
+		for i := from; i >= 0 && i < len(out) && out[i]; i += step {
+			n++
+		}
+
+		if n > 0 && n < shortest {
+			for k := range n {
+				out[from+step*k] = false
+			}
+		}
+	}
+
+	drop(0, 1)
+	drop(len(out)-1, -1)
+
+	return out
 }

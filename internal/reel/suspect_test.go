@@ -95,6 +95,61 @@ func TestMarkSuspects(t *testing.T) {
 	assert.True(t, plain.Words[0].Suspect, "the length is counted without the levels")
 }
 
+// TestWordBursts: the bursts and the sound of a word (W2.3 review): a run of 1–3 windows of the word before it at its
+// edge is not a burst, a word Whisper stretched to 0.8 s over 0.2 s of its sound is not suspect, a repeat with 0.1 s of
+// silence in the middle is two bursts.
+func TestWordBursts(t *testing.T) {
+	t.Parallel()
+
+	db := make([]float64, int(5/ffmpeg.LevelWindow))
+	for i := range db {
+		db[i] = suspectRoom
+	}
+
+	loud := func(from, to float64) {
+		for i := int(from/ffmpeg.LevelWindow + 0.5); i < int(to/ffmpeg.LevelWindow+0.5); i++ {
+			db[i] = suspectSpeech
+		}
+	}
+
+	loud(0.97, 1.03) // the tail of the word before: 3 windows inside this one
+	loud(1.15, 1.5)
+	loud(2.3, 2.5)
+	loud(3.05, 3.3)
+	loud(3.4, 3.75)
+
+	levels := NewLevels(&ffmpeg.Levels{Window: ffmpeg.LevelWindow, DB: db})
+	require.True(t, levels.Contrast)
+
+	tests := []struct {
+		name    string
+		word    Word
+		bursts  int
+		sound   float64
+		suspect bool
+	}{
+		{name: "an edge run of 3 windows is the word before", word: Word{Word: "мост", Start: 1.0, End: 1.6}, bursts: 1,
+			sound: 0.35},
+		{name: "0.8 s by Whisper, 0.2 s of sound: not suspect", word: Word{Word: "эх", Start: 2.0, End: 2.8}, bursts: 1,
+			sound: 0.2},
+		{name: "a repeat with 0.1 s of silence in the middle: two bursts", word: Word{Word: "рывок", Start: 3.0, End: 3.8},
+			bursts: 2, sound: 0.7, suspect: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			bursts, sound := wordBursts(levels, tt.word.Start, tt.word.End)
+			assert.Equal(t, tt.bursts, bursts)
+			assert.InDelta(t, tt.sound, sound, 0.011)
+
+			marked := MarkSuspects(&Transcript{Words: []Word{tt.word}}, levels)
+			assert.Equal(t, tt.suspect, marked.Words[0].Suspect)
+		})
+	}
+}
+
 func TestExpectedWordDuration(t *testing.T) {
 	t.Parallel()
 

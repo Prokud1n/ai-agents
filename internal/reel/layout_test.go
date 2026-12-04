@@ -558,3 +558,58 @@ func TestTeaserZoom(t *testing.T) {
 		})
 	}
 }
+
+// TestClearTexts: a subtitle shown with the hook or the topic for less than UnderHookMinOverlap (0.2 s here) ends the
+// text when it starts (or starts it when it ends): no overlap, the subtitle at its own place; one shown with it for 1 s
+// stands under the hook, which keeps its time.
+func TestClearTexts(t *testing.T) {
+	t.Parallel()
+
+	hook := &TimelineHook{ReelStart: 2, ReelEnd: 4, Lines: []string{hookText}}
+	topic := TimelineTitle{Kind: TopicTitleKind, Text: topicTitle, ReelStart: 4.2, ReelEnd: 6}
+
+	tests := []struct {
+		name      string
+		sub       TimelineSubtitle
+		hook      [2]float64
+		topic     [2]float64
+		underHook UnderHook
+	}{
+		{
+			name: "0.2 s with the hook: the hook ends when it starts", sub: TimelineSubtitle{ReelStart: 3.8, ReelEnd: 4.1},
+			hook: [2]float64{2, 3.8}, topic: [2]float64{4.2, 6},
+		},
+		{
+			name: "1 s with the hook: under it", sub: TimelineSubtitle{ReelStart: 3, ReelEnd: 4.1},
+			hook: [2]float64{2, 4}, topic: [2]float64{4.2, 6}, underHook: BelowUnderHook,
+		},
+		{
+			name: "0.2 s with the end of the topic: it ends when the subtitle starts",
+			sub:  TimelineSubtitle{ReelStart: 5.8, ReelEnd: 7}, hook: [2]float64{2, 4}, topic: [2]float64{4.2, 5.8},
+		},
+		{
+			name: "0.1 s with the start of the topic: it starts when the subtitle ends",
+			sub:  TimelineSubtitle{ReelStart: 4.1, ReelEnd: 4.3}, hook: [2]float64{2, 4}, topic: [2]float64{4.3, 6},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			shown, titles, subs := clearTexts(hook, []TimelineTitle{topic}, []TimelineSubtitle{tt.sub})
+
+			assert.InDelta(t, tt.hook[0], shown.ReelStart, 1e-9)
+			assert.InDelta(t, tt.hook[1], shown.ReelEnd, 1e-9)
+			assert.InDelta(t, tt.topic[0], titles[0].ReelStart, 1e-9)
+			assert.InDelta(t, tt.topic[1], titles[0].ReelEnd, 1e-9)
+			assert.Equal(t, tt.underHook, subs[0].UnderHook)
+			assert.InDelta(t, 4, hook.ReelEnd, 1e-9, "the hook of the zoom keeps its time")
+		})
+	}
+
+	// A hook without lines draws nothing: its time stays.
+	bare := &TimelineHook{ReelStart: 2, ReelEnd: 4}
+	shown, _, _ := clearTexts(bare, nil, []TimelineSubtitle{{ReelStart: 3.8, ReelEnd: 5}})
+	assert.InDelta(t, 4, shown.ReelEnd, 1e-9)
+}

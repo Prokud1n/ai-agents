@@ -15,6 +15,9 @@ const (
 	explicitHookGrowth = 1.25
 	// explicitHookSide: the hook's lines take up to 90 % of the width of the frame.
 	explicitHookSide = 54
+	// explicitWidthMargin: the lines of the hook are fitted to the room as if 1 % wider than estimated — libass draws
+	// them 0.4–0.7 % wider on the CI (TestHookWidthWithFFmpeg), so a line fitted exactly would pass 90 % of the width.
+	explicitWidthMargin = 1.01
 	// explicitTextBottom: the hook (or the topic) with the subtitles under it stays in the top this share of the frame
 	// (over the face: at hook.zoom 1.3 it is at about 30–60 % of the height); when they do not fit, the hook moves up to
 	// the top line and is made smaller, the subtitles are never pushed lower.
@@ -36,6 +39,7 @@ func ExplicitStyle() Style {
 	style := DefaultStyle()
 	style.Hook.Size = int(math.Round(float64(style.Hook.Size) * explicitHookGrowth))
 	style.Hook.MarginSide = explicitHookSide
+	style.Hook.fitMargin = explicitWidthMargin
 
 	return style
 }
@@ -49,23 +53,29 @@ type ExplicitLineFit struct {
 	MinScale int
 }
 
-// Fits: the line takes at most Room at MinScale. A wider one is drawn wider than the room: libass never wraps the
-// lines of the hook (\q2).
+// Fits: the line takes at most Room at MinScale (with explicitWidthMargin, as render fits it). A wider one is drawn
+// wider than the room: libass never wraps the lines of the hook (\q2).
 func (f ExplicitLineFit) Fits() bool {
-	return f.Width*float64(f.MinScale)/percentBase <= f.Room
+	return f.Width*explicitWidthMargin*float64(f.MinScale)/percentBase <= f.Room
 }
 
-// Scale is the scale (percent) at which the line fills the room.
+// Scale is the scale (percent) at which render fits the line to the room (fitScaleOf).
 func (f ExplicitLineFit) Scale() int {
-	return int(math.Floor(percentBase * f.Room / max(f.Width, 1)))
+	return int(math.Floor(percentBase * f.Room / max(f.Width*explicitWidthMargin, 1)))
 }
 
-// FitExplicitLine measures a line of the hook or of a topic title in the style of reel render (ExplicitStyle).
-func FitExplicitLine(line string) ExplicitLineFit {
+// FitExplicitLine measures a line of the hook or of a topic title in the style of reel render (ExplicitStyle); a line
+// of the typewriter hook is measured with its two cursors (cursorWords), as render fits it.
+func FitExplicitLine(line string, typewriter bool) ExplicitLineFit {
 	style := ExplicitStyle()
 
+	text := strings.ToUpper(line)
+	if typewriter {
+		text = typewriterCursor + text + typewriterCursor
+	}
+
 	return ExplicitLineFit{
-		Width: style.hookTextWidth(strings.ToUpper(line)), Room: float64(FrameWidth - 2*style.hookMarginSide()),
+		Width: style.hookTextWidth(text), Room: float64(FrameWidth - 2*style.hookMarginSide()),
 		MinScale: style.hookMinScale(),
 	}
 }

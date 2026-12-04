@@ -63,21 +63,29 @@ func TestExplicitHookNoWrap(t *testing.T) {
 	style := ExplicitStyle()
 	lines := []string{fitLineOne, fitLineTwo}
 
-	for name, hook := range map[string]ExplicitHook{
-		"select":     {Lines: lines, Start: 1, End: 4, Select: true},
-		"typewriter": {Lines: lines, Start: 1, End: 4, Typewriter: true},
-		"still":      {Lines: lines, Start: 1, End: 4},
-	} {
-		t.Run(name, func(t *testing.T) {
+	tests := []struct {
+		name  string
+		input ExplicitHook
+		// expected is the least number of the events of the text (and its shadow).
+		expected int
+	}{
+		{name: "select", input: ExplicitHook{Lines: lines, Start: 1, End: 4, Select: true}, expected: 2},
+		{name: "typewriter", input: ExplicitHook{Lines: lines, Start: 1, End: 4, Typewriter: true}, expected: 2},
+		{name: "still", input: ExplicitHook{Lines: lines, Start: 1, End: 4}, expected: 2},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			hook := tt.input
 			doc := ExplicitDocument(&ExplicitData{Duration: 6, Hook: &hook}, &style)
-			assertNoWrap(t, doc, 2)
+			assertNoWrap(t, doc, tt.expected)
 		})
 	}
 }
 
-// assertNoWrap: the document has at least min events of the text of the hook's style, every one with \q2 (the
+// assertNoWrap: the document has at least least events of the text of the hook's style, every one with \q2 (the
 // drawings of the frame, the cursor and the speed lines aside).
 func assertNoWrap(t *testing.T, doc string, least int) {
 	t.Helper()
@@ -101,12 +109,13 @@ func TestFitExplicitLine(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name  string
-		input string
-		fits  bool
-		scale [2]int
+		name       string
+		input      string
+		typewriter bool
+		fits       bool
+		scale      [2]int
 	}{
-		{name: "19 capitals: 83 % of the size", input: fitLineOne, fits: true, scale: [2]int{80, 85}},
+		{name: "19 capitals: 82 % of the size", input: fitLineOne, fits: true, scale: [2]int{80, 85}},
 		{name: "a short line: larger than the size", input: "СТОП", fits: true, scale: [2]int{fullScaleX, 1000}},
 		{name: "28 of the widest: not even at the smallest scale", input: fitWideLine, scale: [2]int{30, 40}},
 		{name: "lower case is measured as the capitals it is drawn in", input: "три ошибки в планке", fits: true,
@@ -117,7 +126,7 @@ func TestFitExplicitLine(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			fit := FitExplicitLine(tt.input)
+			fit := FitExplicitLine(tt.input, tt.typewriter)
 			assert.Equal(t, tt.fits, fit.Fits())
 			assert.GreaterOrEqual(t, fit.Scale(), tt.scale[0])
 			assert.LessOrEqual(t, fit.Scale(), tt.scale[1])
@@ -125,6 +134,34 @@ func TestFitExplicitLine(t *testing.T) {
 			assert.Equal(t, trainerTwoLineScale, fit.MinScale)
 		})
 	}
+
+	// The typewriter's two cursors make the line wider, as render fits it (cursorWords).
+	plain, typed := FitExplicitLine(fitLineOne, false), FitExplicitLine(fitLineOne, true)
+	style := ExplicitStyle()
+	words, lines := hookLineWords([]string{fitLineOne})
+
+	assert.Greater(t, typed.Width, plain.Width)
+	assert.InDelta(t, linesWidth(cursorWords(words, lines), lines, &style), typed.Width, 1e-6)
+	assert.Equal(t, fitScaleOf(cursorWords(words, lines), lines, &style), typed.Scale(), "as render fits it")
+}
+
+// TestExplicitHookEndsAtSubtitle: a hook whose text ends when a subtitle starts (reel.clearTexts: the subtitle was
+// shown with it for 0.2 s) leaves the subtitle its own place and draws nothing after its end — no overlap.
+func TestExplicitHookEndsAtSubtitle(t *testing.T) {
+	t.Parallel()
+
+	style := ExplicitStyle()
+	data := &ExplicitData{
+		Duration: 6, MinOverlap: 0.25,
+		Hook:      &ExplicitHook{Lines: []string{fitLineOne, fitLineTwo}, Start: 1, End: 3.8, Select: true},
+		Subtitles: []ExplicitSubtitle{{Text: pastText, Start: 3.8, End: 5}},
+	}
+
+	doc := ExplicitDocument(data, &style)
+
+	assert.LessOrEqual(t, lastHookEnd(doc), "0:00:03.80", "the hook ends when the subtitle starts")
+	assert.Contains(t, doc, "Dialogue: 0,0:00:03.80,0:00:05.00,Main,,0,0,0,,", "the subtitle at its own place")
+	assert.Contains(t, doc, `\p1}m `, "the frame of the select animation is drawn")
 }
 
 // TestExplicitMinOverlap: a subtitle shown with the hook (or the topic) for 1 s stands under it, and the hook moves up
