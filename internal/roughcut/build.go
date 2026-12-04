@@ -429,8 +429,8 @@ func (b *intervalBuilder) addWord(i int, reasons []CutReason) {
 
 // gridStart is the start of the kept speech before its first word w by the sound, not before from (the end of the
 // removed word before it by Whisper, the source start): at the border of the sound of the removed word, the lead
-// before w — as at a joint of a reel for CutSpan (pieceLead: never in a breath, not before the sound of w moved inside
-// it), Whisper's start of w kept otherwise.
+// before w — as at a joint of a reel for CutSpan (pieceLead: padBefore..leadMin before the sound of w, found inside
+// the word too, so a breath under the threshold before it stays out), Whisper's start of w kept otherwise.
 func (b *intervalBuilder) gridStart(w transcription.Word, from float64) float64 {
 	if len(b.pending) > 0 {
 		from = b.grid.levels.removedBorder(from, w.Start, forward)
@@ -491,9 +491,9 @@ func (b *intervalBuilder) finish(duration float64, reasons []CutReason) {
 			to = max(b.grid.levels.removedBorder(to, prev.End, backward), prev.End)
 		}
 
-		if b.grid.pieces && !b.grid.reelEnd && len(b.pending) > 0 {
-			// A joint of a reel: the end by the sound, not by Whisper's end of the word (it may be stretched).
-			b.cur.End = max(b.grid.pieceTail(prev, to), b.cur.Start)
+		if b.grid.pieces {
+			// A piece of a reel: the end by the sound, not by Whisper's end of the word (it may be stretched).
+			b.cur.End = max(b.grid.pieceEnd(prev, to), b.cur.Start)
 			end = b.cur.End
 		} else {
 			end = b.grid.tail(prev.End, to)

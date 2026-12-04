@@ -186,6 +186,8 @@ type reelPlan struct {
 	// uneven are the subtitles whose words did not match the words of the text (revealTimes).
 	reveals [][]float64
 	uneven  []int
+	// quiet are the words of the reel heard near the threshold of speech (quietWords).
+	quiet []string
 }
 
 // planReel lays the cut out and times its texts.
@@ -219,6 +221,8 @@ func planReel(cut *Cut, files *sourceFiles, duration, rate float64) (*reelPlan, 
 			}
 		}
 	}
+
+	plan.quiet = quietWords(files.levels, files.transcript, layout.words)
 
 	return plan, nil
 }
@@ -340,6 +344,11 @@ func (r *Renderer) warn(ctx context.Context, cut *Cut, p *reelPlan) {
 		r.log.WarnContext(ctx, "reel: the words of a subtitle text do not match its words, they are revealed evenly",
 			"index", i, "text_words", len(subtitles.RevealWords(cut.Subtitles[i].Text)),
 			"text", strings.ReplaceAll(cut.Subtitles[i].Text, LineBreak, " "))
+	}
+
+	if len(p.quiet) > 0 {
+		r.log.WarnContext(ctx, "reel: words of the reel are heard near the threshold of speech, their quiet parts may "+
+			"be cut", "words", len(p.quiet), "ids", strings.Join(p.quiet, ","), "near_db", NearThreshold)
 	}
 
 	if p.hookZoom.midPhrase {

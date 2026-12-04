@@ -140,9 +140,46 @@ func TestSoundOnset(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, ok := SoundOnset(tt.input, thr, tt.at, tt.notBefore, OnsetReach)
+			got, ok := SoundOnset(tt.input, SpeechLevel{Threshold: thr, Ending: thr}, tt.at, tt.notBefore, OnsetReach)
 
 			assert.Equal(t, tt.found, ok)
+			assert.InDelta(t, tt.expected, got, 1e-9)
+		})
+	}
+}
+
+// TestSoundOnsetQuietStart: the quiet start of the sound (under the threshold, over the ending level) is the onset of
+// the word, as reel render counts it; at most roughcut.MaxQuietEnding of it.
+func TestSoundOnsetQuietStart(t *testing.T) {
+	t.Parallel()
+
+	const (
+		ending = -50.0
+		quietS = -45.0 // a fricative before the vowel
+	)
+
+	tests := []struct {
+		name     string
+		quiet    int // windows of the quiet start before the speech at 1.0 s
+		expected float64
+	}{
+		{name: "none: at the speech", expected: 1.0},
+		{name: "a quiet start of 0.05 s", quiet: 5, expected: 0.95},
+		{name: "at most 0.15 s of it", quiet: 25, expected: 0.85},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			l := levelRuns(100, 50)
+			for i := 100 - tt.quiet; i < 100; i++ {
+				l.DB[i] = quietS
+			}
+
+			got, ok := SoundOnset(l, SpeechLevel{Threshold: thr, Ending: ending}, 1.05, 0, OnsetReach)
+
+			assert.True(t, ok)
 			assert.InDelta(t, tt.expected, got, 1e-9)
 		})
 	}

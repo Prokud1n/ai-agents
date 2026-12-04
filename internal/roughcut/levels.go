@@ -342,7 +342,7 @@ type cutGrid struct {
 	// pieces: the edges of the kept speech are joints of a reel (CutSpan), not the edges of a rough cut (pieceLead,
 	// pieceTail).
 	pieces bool
-	// reelEnd: the piece ends the reel, its end is the end of a rough cut (tail), not a joint (pieceTail).
+	// reelEnd: the piece ends the reel, its end decays as the end of a rough cut (pieceEnd), not a joint (pieceTail).
 	reelEnd bool
 }
 
@@ -570,8 +570,9 @@ func (g *cutGrid) lead(start, from float64) float64 {
 // pieceLead is the start of a piece of a reel (CutSpan) before its first word w, not before from (the border of the
 // removed word before it, the source start), as the next word at a joint around removed words: at the quietest frame
 // padBefore..leadMin before the sound of the word, found inside the word too (Whisper started it early, in the silence
-// or in a breath). A breath before the word, under the threshold of speech, stays out of the piece (W1.6: a piece
-// started in the middle of a breath, its sound switched on from the digital silence of the joint).
+// or in a breath), never before from. A breath before the word under the threshold of speech stays out of the piece
+// unless it is within padBefore of the sound (W1.6: a piece started in the middle of a breath, its sound switched on
+// from the digital silence of the joint); one over the threshold is speech.
 func (g *cutGrid) pieceLead(w transcription.Word, from, padBefore float64) float64 {
 	heard := g.levels.cutSpeechStart(w.Start, w.End-minWordSound, max(w.Start-speechReach, from))
 	start := g.quietest(max(heard-padBefore, from), max(heard-leadMin, from), false)
@@ -589,6 +590,20 @@ func (g *cutGrid) pieceTail(prev transcription.Word, to float64) float64 {
 	end := g.quietest(min(heard+tailMin, to), min(heard+tailMax, to), true)
 
 	return min(max(end, heard), to)
+}
+
+// pieceEnd is the end of a piece of a reel after its last word prev, not after to: pieceTail before a joint (another
+// part follows it in the reel — also a piece that ends the source, a teaser from its end), edgeTail after the sound
+// of the word (with its ending; not Whisper's end, which may be stretched over the room and a breath) for the last
+// part of the reel, so its last phrase decays as at the end of a rough cut.
+func (g *cutGrid) pieceEnd(prev transcription.Word, to float64) float64 {
+	if !g.reelEnd {
+		return g.pieceTail(prev, to)
+	}
+
+	heard := g.levels.cutSpeechEnd(prev.End, prev.Start+minWordSound, min(prev.End+speechReach, to))
+
+	return min(max(g.ceil(heard+edgeTail), heard), to)
 }
 
 // tail is the end of the reel after a word ending at end, not after to (a removed word or the source end).

@@ -132,3 +132,54 @@ func NewSource(info *ffmpeg.MediaInfo, luma *ffmpeg.Luma) *Source {
 
 	return s
 }
+
+// NearThreshold (dB): a word of the reel whose loudest window in the source is less than this over the threshold of
+// speech is said quietly — its quiet parts may be taken for silence at a cut (reel render warns).
+const NearThreshold = 3.0
+
+// shortestTimedWord (s): a word Whisper gives a shorter time has no time of its own (misplaced by the recognition): its
+// level tells nothing.
+const shortestTimedWord = 0.05
+
+// quietWords are the ids of the words of the reel (each once, in the order of the reel) whose loudest window in the
+// source is under the threshold of speech of reel render + NearThreshold (not the words without a time of their own,
+// shortestTimedWord); none without the contrast of the levels.
+func quietWords(levels *Levels, t *Transcript, words []TimelineWord) []string {
+	if levels == nil || !levels.Contrast || levels.Window <= 0 {
+		return nil
+	}
+
+	threshold := SpeechOptions().Threshold(levels.Floor, levels.Loud) // a levels.json of before W1.6 has another one
+	seen := make(map[string]bool, len(words))
+
+	var out []string
+
+	for _, w := range words {
+		i, ok := t.WordIndex(w.ID)
+		if !ok || seen[w.ID] {
+			continue
+		}
+
+		seen[w.ID] = true
+		word := t.Words[i]
+
+		if word.End-word.Start >= shortestTimedWord && levels.peak(word.Start, word.End) < threshold+NearThreshold {
+			out = append(out, w.ID)
+		}
+	}
+
+	return out
+}
+
+// peak is the loudest window of [from, to) (at least the window holding from), dBFS.
+func (l *Levels) peak(from, to float64) float64 {
+	first := max(int(math.Floor(from/l.Window)), 0)
+	last := min(max(int(math.Ceil(to/l.Window)), first+1), len(l.DB))
+	loudest := silentLevel
+
+	for i := first; i < last; i++ {
+		loudest = max(loudest, l.DB[i])
+	}
+
+	return loudest
+}

@@ -69,6 +69,14 @@ func TestRevealTimes(t *testing.T) {
 			expected: []float64{1, 1.5},
 		},
 		{
+			name: "the part after the hyphen differs: evenly", text: "во-первых тут",
+			heard: heardOf("во вторых тут", 1, 1.2, 1.6), expected: []float64{1, 1.6}, uneven: true,
+		},
+		{
+			name: "another word, the same count of parts: evenly", text: "лес поле-луг",
+			heard: heardOf("лес поле река", 1, 1.3, 1.6), expected: []float64{1, 1.6}, uneven: true,
+		},
+		{
 			name: "a hyphen with other words is not a split: evenly", text: "сине-зелёный дом",
 			heard: heardOf("синий зелёный дом", 1, 1.4, 2), expected: []float64{1, 2}, uneven: true,
 		},

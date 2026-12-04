@@ -31,7 +31,8 @@ func TestCutSpan(t *testing.T) {
 		{
 			name: "by the sound: the pause compressed, the edges at the sound", from: 1, to: 3, levels: sound,
 			// w1 starts at its lead after the sound of w0 (1.5), not in it; the pause 2.0–3.0 is cut down to a breath.
-			expected: []Interval{{Start: 1.533, End: 2.1}, {Start: 2.933, End: 4.067}},
+			// w3 ends the source, but another part may follow it in the reel: the short tail of a joint.
+			expected: []Interval{{Start: 1.533, End: 2.1}, {Start: 2.933, End: 4.0}},
 		},
 		{
 			name: "by the margins without levels", from: 1, to: 3,
@@ -183,7 +184,8 @@ func TestCutSpanBreaths(t *testing.T) {
 			},
 		},
 		{
-			name:  "the end of the reel: the tail of the end of the source, the last phrase not cut short",
+			// The decay after the sound of «два», not to Whisper's end over the room and the breath.
+			name:  "the end of the reel: the decay of the last phrase",
 			words: []transcription.Word{word("раз", 1.0, 1.5), word("два", 1.6, 2.6), word("три", 2.8, 3.2)},
 			from:  0, to: 1, options: reel, last: true,
 			sound: cleanSound(4, [3]float64{1.0, 1.5, cleanSpeech}, [3]float64{1.6, 2.0, cleanSpeech},
@@ -192,8 +194,8 @@ func TestCutSpanBreaths(t *testing.T) {
 				t.Helper()
 				require.NotEmpty(t, keep)
 				end := keep[len(keep)-1].End
-				assert.GreaterOrEqual(t, end, 2.6-1e-3, "to Whisper's end of «два» and the decay after it")
-				assert.LessOrEqual(t, end, 2.8+1e-3, "not into «три»")
+				assert.GreaterOrEqual(t, end, 2.0+edgeTail-1e-3, "the decay of «два» kept")
+				assert.LessOrEqual(t, end, 2.0+edgeTail+1/testFPS+1e-3, "not the breath")
 			},
 		},
 		{
@@ -313,12 +315,66 @@ func TestCompressSilencesQuietWord(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name     string
-		quiet    float64 // the level of the word 1.6–1.8 between «раз» and «три»
-		expected int     // intervals
+		name  string
+		quiet float64 // the level of «два», sounding 1.25–1.5 right after «раз»; Whisper starts it at 1.2, in «раз»
+		check func(t *testing.T, keep []Interval)
 	}{
-		{name: "a word said under the threshold keeps its silence", quiet: -50, expected: 1},
-		{name: "a word of Whisper in the room does not", quiet: cleanFloor, expected: 2},
+		{
+			name: "a word said under the threshold stays, the silence after it is compressed", quiet: -50,
+			check: func(t *testing.T, keep []Interval) {
+				t.Helper()
+				assert.InDelta(t, 0.25, keptWithin(keep, 1.25, 1.5), 1e-3, "«два» whole")
+				assert.LessOrEqual(t, keptWithin(keep, 1.5, 2.2), breathPause+0.04)
+			},
+		},
+		{
+			name: "a word of Whisper in the room is silence", quiet: cleanFloor,
+			check: func(t *testing.T, keep []Interval) {
+				t.Helper()
+				assert.LessOrEqual(t, keptWithin(keep, 1.25, 2.2), breathPause+0.04)
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			levels := newSpeechLevelsWith(cleanSound(3, [3]float64{1.0, 1.25, cleanSpeech},
+				[3]float64{1.25, 1.5, tt.quiet}, [3]float64{2.2, 2.6, cleanSpeech}), SpeechOptions{BelowLoud: reelBelow})
+			require.NotNil(t, levels)
+
+			grid := &cutGrid{levels: levels, fps: testFPS, pieces: true}
+			words := []transcription.Word{word("раз", 1.0, 1.2), word("два", 1.2, 1.5), word("три", 2.2, 2.6)}
+
+			tt.check(t, grid.compressSilences([]Interval{{Start: 0.9, End: 2.7}}, words, 0.3))
+		})
+	}
+}
+
+// TestCompressSilencesBursts: render breaks a silence where measure does (HeardSpeech) — a click or a burst outside
+// the words does not, a burst over a word does; a click right after the speech (the release of a stop) is its part.
+func TestCompressSilencesBursts(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		burst     [2]float64
+		word      bool // a word of Whisper over the burst
+		kept      bool // the burst is kept as speech
+		intervals int
+	}{
+		{name: "a click in the middle: one pause", burst: [2]float64{1.79, 1.81}, intervals: 2},
+		{name: "a breath outside the words: one pause", burst: [2]float64{1.75, 1.85}, intervals: 2},
+		{name: "a word: two pauses", burst: [2]float64{1.75, 1.85}, word: true, kept: true, intervals: 3},
+		{
+			name: "the release of a stop after the speech: one pause", burst: [2]float64{1.35, 1.37}, kept: true,
+			intervals: 2,
+		},
+		{
+			name: "the burst of a stop before the speech: one pause", burst: [2]float64{2.2, 2.23}, kept: true,
+			intervals: 2,
+		},
 	}
 
 	for _, tt := range tests {
@@ -326,13 +382,26 @@ func TestCompressSilencesQuietWord(t *testing.T) {
 			t.Parallel()
 
 			levels := newSpeechLevelsWith(cleanSound(3, [3]float64{1.0, 1.3, cleanSpeech},
-				[3]float64{1.6, 1.8, tt.quiet}, [3]float64{2.2, 2.6, cleanSpeech}), SpeechOptions{BelowLoud: reelBelow})
+				[3]float64{tt.burst[0], tt.burst[1], cleanSpeech}, [3]float64{2.3, 2.6, cleanSpeech}),
+				SpeechOptions{BelowLoud: reelBelow})
 			require.NotNil(t, levels)
 
 			grid := &cutGrid{levels: levels, fps: testFPS, pieces: true}
-			words := []transcription.Word{word("раз", 1.0, 1.3), word("два", 1.6, 1.8), word("три", 2.2, 2.6)}
+			words := []transcription.Word{word("раз", 1.0, 1.3), word("три", 2.3, 2.6)}
 
-			assert.Len(t, grid.compressSilences([]Interval{{Start: 0.9, End: 2.7}}, words, 0.3), tt.expected)
+			if tt.word {
+				words = []transcription.Word{words[0], word("два", tt.burst[0], tt.burst[1]), words[1]}
+			}
+
+			keep := grid.compressSilences([]Interval{{Start: 0.9, End: 2.7}}, words, 0.3)
+
+			assert.Len(t, keep, tt.intervals)
+			assert.InDelta(t, 0.3, keptWithin(keep, 1.0, 1.3), 1e-3, "«раз» whole")
+			assert.InDelta(t, 0.3, keptWithin(keep, 2.3, 2.6), 1e-3, "«три» whole")
+
+			if tt.kept {
+				assert.InDelta(t, tt.burst[1]-tt.burst[0], keptWithin(keep, tt.burst[0], tt.burst[1]), 1e-3)
+			}
 		})
 	}
 }

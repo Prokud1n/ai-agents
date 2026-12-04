@@ -16,11 +16,9 @@ const (
 	JointReach = 0.03
 	// OnsetReach (s): the sound of a word is looked for this far around its start by Whisper.
 	OnsetReach = 0.3
-	// maxClick (windows): a burst above the threshold this short inside a silence is a click, not speech.
-	maxClick = 2
 	// WordMargin (s): a burst above the threshold that overlaps no word of the timeline widened by it is a breath or a
-	// noise, not speech: it does not break a pause.
-	WordMargin = 0.05
+	// noise, not speech: it does not break a pause (roughcut.HeardSpeech, as reel render counts it).
+	WordMargin = roughcut.BurstWordMargin
 	// silentLevel (dBFS) of a window outside the sound (before its start, after its end).
 	silentLevel = -120.0
 	// measurePrecision keeps hundredths of a second, dbPrecision tenths of a dB.
@@ -84,43 +82,21 @@ func speechLevelOf(floor, loud float64) SpeechLevel {
 	}
 }
 
-// speechWindows marks the windows above the threshold, without the clicks (bursts of maxClick windows or shorter
-// between silences).
-func speechWindows(db []float64, threshold float64) []bool {
-	speech := make([]bool, len(db))
-	for i, v := range db {
-		speech[i] = v >= threshold
+// speechWindows marks the windows of speech as reel render counts them (roughcut.HeardSpeech): above the threshold,
+// without the clicks (bursts of roughcut.MaxClick windows or shorter between silences) and, with the words of the
+// timeline, without the bursts that overlap no word widened by WordMargin (a breath, a noise); a burst right next to
+// the speech (a stop) is its part.
+func speechWindows(levels *ffmpeg.Levels, threshold float64, words []TimelineWord) []bool {
+	over := make([]bool, len(levels.DB))
+	for i, v := range levels.DB {
+		over[i] = v >= threshold
 	}
 
-	out := make([]bool, len(speech))
-	copy(out, speech)
-
-	eachRun(speech, func(i, j int) {
-		if j-i <= maxClick && i > 0 && j < len(speech) {
-			clear(out[i:j])
-		}
-	})
-
-	return out
-}
-
-// eachRun calls fn with the bounds [i, j) of every run of true windows.
-func eachRun(speech []bool, fn func(i, j int)) {
-	for i := 0; i < len(speech); {
-		if !speech[i] {
-			i++
-
-			continue
-		}
-
-		j := i
-		for j < len(speech) && speech[j] {
-			j++
-		}
-
-		fn(i, j)
-		i = j
+	if len(words) == 0 {
+		return roughcut.HeardSpeech(over, levels.Window, nil)
 	}
+
+	return roughcut.HeardSpeech(over, levels.Window, func(from, to float64) bool { return overlapsWord(from, to, words) })
 }
 
 // FindPauses are the silences under the threshold longer than minLength inside the speech of the reel (not before its
@@ -132,10 +108,7 @@ func FindPauses(levels *ffmpeg.Levels, level SpeechLevel, minLength float64, wor
 		return []MeasurePause{}
 	}
 
-	speech := speechWindows(levels.DB, level.Threshold)
-	if len(words) > 0 {
-		speech = wordSpeech(speech, levels.Window, words)
-	}
+	speech := speechWindows(levels, level.Threshold, words)
 
 	pauses := []MeasurePause{}
 	lastSpeech := -1
@@ -181,21 +154,7 @@ func withoutEndings(levels *ffmpeg.Levels, ending float64, from, to int) (start,
 	return start, end
 }
 
-// wordSpeech keeps the runs of speech windows that overlap a word (widened by WordMargin).
-func wordSpeech(speech []bool, window float64, words []TimelineWord) []bool {
-	out := make([]bool, len(speech))
-
-	eachRun(speech, func(i, j int) {
-		if overlapsWord(float64(i)*window, float64(j)*window, words) {
-			for k := i; k < j; k++ {
-				out[k] = true
-			}
-		}
-	})
-
-	return out
-}
-
+// overlapsWord: [from, to) overlaps a word of the timeline widened by WordMargin.
 func overlapsWord(from, to float64, words []TimelineWord) bool {
 	for _, w := range words {
 		if w.ReelStart-WordMargin < to && w.ReelEnd+WordMargin > from {
@@ -238,14 +197,16 @@ const epsilon = 1e-6
 
 // SoundOnset is where the sound of a word starts in the reel, by the levels: around its start by Whisper (at), within
 // reach, and not before notBefore (the end of the word before it). If the level at the start is above the threshold,
-// the sound is followed back to where it rises; if below, forward to the first window above. ok false if it is not
-// found: no rise within the window (speech goes on from the word before) or no sound at all.
-func SoundOnset(levels *ffmpeg.Levels, threshold, at, notBefore, reach float64) (float64, bool) {
+// the sound is followed back to where it rises; if below, forward to the first window above. The quiet start of the
+// sound before it (windows over level.Ending, at most roughcut.MaxQuietEnding) is its part, as reel render counts the
+// onset (roughcut.Onsets). ok false if it is not found: no rise within the window (speech goes on from the word
+// before) or no sound at all.
+func SoundOnset(levels *ffmpeg.Levels, level SpeechLevel, at, notBefore, reach float64) (float64, bool) {
 	if levels == nil || levels.Window <= 0 || len(levels.DB) == 0 {
 		return 0, false
 	}
 
-	speech := speechWindows(levels.DB, threshold)
+	speech := speechWindows(levels, level.Threshold, nil)
 	w := levels.Window
 	lo := max(int(math.Ceil(max(at-reach, notBefore)/w-epsilon)), 0)
 	hi := min(int(math.Floor((at+reach)/w+epsilon)), len(speech)-1)
@@ -264,16 +225,28 @@ func SoundOnset(levels *ffmpeg.Levels, threshold, at, notBefore, reach float64) 
 			return 0, false
 		}
 
-		return roundTo(float64(i)*w, measurePrecision), true
+		return quietStart(levels, level.Ending, i, lo), true
 	}
 
 	for ; i <= hi; i++ {
 		if speech[i] {
-			return roundTo(float64(i)*w, measurePrecision), true
+			return quietStart(levels, level.Ending, i, lo), true
 		}
 	}
 
 	return 0, false
+}
+
+// quietStart is the start of the sound whose speech starts at the window i: the windows over ending right before it,
+// at most roughcut.MaxQuietEnding of them, not before the window lo; seconds.
+func quietStart(levels *ffmpeg.Levels, ending float64, i, lo int) float64 {
+	most := int(math.Round(roughcut.MaxQuietEnding / levels.Window))
+
+	for k := 0; k < most && i > lo && levels.DB[i-1] > ending; k++ {
+		i--
+	}
+
+	return roundTo(float64(i)*levels.Window, measurePrecision)
 }
 
 func roundTo(v, precision float64) float64 {
