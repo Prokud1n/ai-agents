@@ -178,6 +178,15 @@ type selectTimes struct {
 	offset int
 }
 
+// SelectFrameGone is when the white frame and the cursor of the select animation of a hook shown from start to end
+// (seconds of the reel) are gone: only the text of the hook is left.
+func SelectFrameGone(start, end float64) float64 {
+	style := ExplicitStyle()
+	tm := selectTimesFrom(start, end, &style)
+
+	return float64(tm.offset+max(tm.frameEnd, tm.cursorEnd)) / millisPerSecond
+}
+
 func selectTimesOf(end float64, style *Style) selectTimes {
 	return selectTimesFrom(0, end, style)
 }

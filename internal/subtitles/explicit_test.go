@@ -172,3 +172,11 @@ func TestExplicitEscaping(t *testing.T) {
 	assert.NotContains(t, doc, `{\b1}`)
 	assert.NotContains(t, doc, `{\fs200}`)
 }
+
+func TestSelectFrameGone(t *testing.T) {
+	t.Parallel()
+
+	// 0.95 s still, 0.28 s growing, the cursor 0.44 s after: gone 1.67 s after the start, never past the end.
+	assert.InDelta(t, 3.67, SelectFrameGone(2, 5), 1e-9)
+	assert.InDelta(t, 3, SelectFrameGone(2, 3), 1e-9)
+}

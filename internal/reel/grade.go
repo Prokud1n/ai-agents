@@ -223,7 +223,10 @@ func gradeNote(grade *ffmpeg.Grade, light *sourceLight, zoomShare float64) strin
 }
 
 // framingZoom is the share of the reel shown closer (a scale over 1, as the render rounds it) and the scale of the zoom
-// window measured for it: the most used of those scales (by time); 0, noZoom without such pieces.
+// window measured for it: the most used of those scales (by time); 0, noZoom without such pieces. The window is
+// measured at that one scale, but the shadow of the zoomed pieces it gives (Grade.ZoomTop) is laid over every piece
+// shown closer, whatever its scale (ffmpeg: the spans of the framing over 1) — the scales of a reel are near (1.3 of the
+// hook and the close-ups), a piece at another one gets an estimate of a near window.
 func framingZoom(spans []ffmpeg.FrameSpan) (share, zoom float64) {
 	total := 0.0
 	byZoom := map[float64]float64{}

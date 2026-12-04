@@ -38,9 +38,6 @@ const (
 	textLuma = 200
 	// underHookCheck: the subtitle under the hook is read this long after it starts (it has faded in), s.
 	underHookCheck = 0.25
-	// selectGone: the frame and the cursor of the select animation are gone this long after the hook starts
-	// (0.95 + 0.28 + 0.44 s and their fade of 0.12 s), s.
-	selectGone = 1.85
 	// subtitleLine is the height of a line of the subtitles, px.
 	subtitleLine = 75
 	fontsDir     = "../../assets/fonts"
@@ -259,7 +256,8 @@ func assertPicture(t *testing.T, path string, tl *Timeline) {
 	// line from the margin the document gives it) is read after the white frame and the cursor of the select animation
 	// are gone, while the hook is still shown.
 	under := tl.Subtitles[1]
-	at := max(under.ReelStart+underHookCheck, tl.Hook.ReelStart+selectGone)
+	gone := subtitles.SelectFrameGone(tl.Hook.ReelStart, tl.Hook.ReelEnd)
+	at := max(under.ReelStart+underHookCheck, gone+renderFrame)
 	require.Less(t, at, tl.Hook.ReelEnd-renderFrame)
 
 	band := region{x: 140, y: underHookMargin(t, tl), w: 800, h: subtitleLine}

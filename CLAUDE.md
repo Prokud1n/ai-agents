@@ -792,7 +792,8 @@ part) до звука следующего, если пауза ≤ 0,5 с, ин
   0–3 (пусто — хук без цветного текста: `animation` только `none`, `speed_lines` false; `until`/`zoom` — время и
   крупный план; render не рисует хук, субтитры на обычном месте); `titles[].kind: topic` — не больше одного, первым,
   ≤ `MaxTopicLines` 3 строк, `at` после `hook.until` (может начаться под хуком — показывается с его конца, правило
-  2,0 с — не для темы), на экране ≥ `MinTopicShown` 1,5 с после хука по словам (`checkTopicShown`); `checkHook` — одна
+  2,0 с — не для темы), на экране ≥ `MinTopicShown` 1,5 с после хука по словам (`checkTopicShown`; measure — лаг темы
+  от max(звук `at`, конец хука), `lagFrom`); `checkHook` — одна
   ошибка на поле `animation`;
   `subtitle_reveal` пусто = `phrase` (`SubtitleReveal.ByWords`); `cut.md` и `testdata/plank` (субтитр под хуком,
   хук без строк с темой — `TestValidateExample`) — в паре с validate. Субтитры под хуком — в своё время
@@ -824,7 +825,7 @@ part) до звука следующего, если пауза ≤ 0,5 с, ин
   `TestExplicitBlockOverFace`, `reel.TestFitGrade`, `TestFitGradeZoom`, `TestFramingZoom`,
   `ffmpeg.TestFramingInCutGraph`, `roughcut.TestCutSpanQuietEndingAfterClosure` (и пауза внутри куска),
   `TestJointEndingNotIntoRemoved`, `TestJointEnding`, `TestFindPausesWithoutEndings`, с ffmpeg — `TestRenderWithFFmpeg`
-  (субтитр под хуком: полоса от его отступа после ухода рамки select), `TestRenderGradeWithFFmpeg` (светлый верх →
+  (субтитр под хуком: полоса от его отступа после ухода рамки select — `subtitles.SelectFrameGone`), `TestRenderGradeWithFFmpeg` (светлый верх →
   верх темнее низа > 10 и без зума, и с зумом 1,3).
 
 ### База знаний

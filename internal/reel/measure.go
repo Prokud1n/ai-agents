@@ -234,7 +234,13 @@ func (s *soundScan) titles(t *Timeline, cut *Cut) []MeasureTitle {
 	for _, title := range t.Titles {
 		m := MeasureTitle{Index: title.Index, Onset: NoOnsetSource}
 		if c, ok := element(cut.Titles, title.Index); ok {
-			m.Lag, m.Onset = s.lag(words, wordKey{part: MainPartKind, id: c.At}, title.ReelStart)
+			notBefore := 0.0
+			if c.Kind == TopicTitleKind && t.Hook != nil {
+				// A topic started under the hook is shown from its end (W2.2): its lag counts from there.
+				notBefore = t.Hook.ReelEnd
+			}
+
+			m.Lag, m.Onset = s.lagFrom(words, wordKey{part: MainPartKind, id: c.At}, title.ReelStart, notBefore)
 		}
 
 		out = append(out, m)
@@ -246,6 +252,15 @@ func (s *soundScan) titles(t *Timeline, cut *Cut) []MeasureTitle {
 // lag is the start of a text minus the onset of the sound of its word, and how the onset was found; 0 and
 // NoOnsetSource if the word is not in the reel.
 func (s *soundScan) lag(words map[wordKey]spokenWord, key wordKey, start float64) (float64, OnsetSource) {
+	return s.lagFrom(words, key, start, 0)
+}
+
+// lagFrom is lag against the sound of the word, but not before notBefore (the end of the hook for a topic).
+func (s *soundScan) lagFrom(
+	words map[wordKey]spokenWord,
+	key wordKey,
+	start, notBefore float64,
+) (float64, OnsetSource) {
 	w, ok := words[key]
 	if !ok {
 		return 0, NoOnsetSource
@@ -253,7 +268,7 @@ func (s *soundScan) lag(words map[wordKey]spokenWord, key wordKey, start float64
 
 	onset, source := s.onset(w)
 
-	return roundTo(start-onset, measurePrecision), source
+	return roundTo(start-max(onset, notBefore), measurePrecision), source
 }
 
 // element is the i-th element of the list; ok false out of its range.

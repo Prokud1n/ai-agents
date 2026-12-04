@@ -265,3 +265,22 @@ func TestSameSourceCaption(t *testing.T) {
 	require.Len(t, got, 2)
 	assert.Equal(t, "3.00 s cut zoom before", got[0].caption)
 }
+
+func TestScanTopicLag(t *testing.T) {
+	t.Parallel()
+
+	// The topic on the second word, said under the hook (0–2 s), is shown from the end of the hook: no lag; a section
+	// there would be late by 1.1 s.
+	tl := roundTimeline()
+	tl.Titles = []TimelineTitle{{Index: 0, Kind: TopicTitleKind, Text: topicTitle, ReelStart: 2, ReelEnd: 3.6}}
+
+	cut := roundCut()
+	cut.Titles = []Title{{Text: topicTitle, Kind: TopicTitleKind, At: idW1, Until: UntilEnd}}
+
+	got := (&soundScan{}).titles(tl, cut)
+	assert.Equal(t, []MeasureTitle{{Index: 0, Lag: 0, Onset: WhisperOnsetSource}}, got)
+
+	cut.Titles[0].Kind = SectionTitleKind
+	got = (&soundScan{}).titles(tl, cut)
+	assert.Equal(t, []MeasureTitle{{Index: 0, Lag: 1.1, Onset: WhisperOnsetSource}}, got)
+}

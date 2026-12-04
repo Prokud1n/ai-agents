@@ -18,8 +18,9 @@ func TestValidateExample(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name string
-		cut  func(c *Cut)
+		name    string
+		cut     func(c *Cut)
+		invalid string
 	}{
 		{name: "hook", cut: func(*Cut) {}},
 		{
@@ -42,25 +43,35 @@ func TestValidateExample(t *testing.T) {
 			},
 		},
 		{
-			name: "the hook without lines, the topic right after it",
+			// The topic by its phrase (w4–w11 with the subtitles): a topic title would not stay 1.5 s before the first
+			// section, and the section is never moved.
+			name: "the hook without lines, the topic by its phrase",
 			cut: func(c *Cut) {
-				c.Opening.Hook = &Hook{Lines: []string{}, Until: "w7", Animation: NoneHookAnimation, Zoom: 1.3}
-				c.Titles[0].At = "w17"
-				c.Titles = append([]Title{{Text: topicText, Kind: TopicTitleKind, At: w8, Until: "w16"}}, c.Titles...)
+				c.Opening.Hook = &Hook{Lines: []string{}, Until: w7, Animation: NoneHookAnimation, Zoom: 1.3}
 			},
 		},
 		{
-			// The trainer asked for no text with the teaser: no coloured hook, the topic a title.
-			name: "teaser without the coloured hook, the topic a title",
+			// The trainer asked for no text with the teaser: no coloured hook, the topic by its phrase.
+			name: "teaser without the coloured hook",
 			cut: func(c *Cut) {
 				c.Opening = Opening{
 					Variant: TeaserOpeningVariant,
 					Teaser:  &Span{From: "w43", To: "w48"},
-					Hook:    &Hook{Lines: []string{}, Until: "w7", Animation: NoneHookAnimation, Zoom: 1},
+					Hook:    &Hook{Lines: []string{}, Until: w7, Animation: NoneHookAnimation, Zoom: 1},
 				}
-				c.Titles[0].At = "w17"
-				c.Titles = append([]Title{{Text: topicText, Kind: TopicTitleKind, At: w8, Until: "w16"}}, c.Titles...)
+				teaser := c.Subtitles[7]
+				teaser.Part = TeaserSubtitlePart
+				c.Subtitles = append([]Subtitle{teaser}, c.Subtitles...)
 			},
+		},
+		{
+			// The example's section stays at w15: a topic title from the end of the hook to w11 is too short.
+			name: "a topic title does not fit before the first section",
+			cut: func(c *Cut) {
+				c.Opening.Hook = &Hook{Lines: []string{}, Until: w7, Animation: NoneHookAnimation, Zoom: 1.3}
+				c.Titles = append([]Title{{Text: topicText, Kind: TopicTitleKind, At: w8, Until: w11}}, c.Titles...)
+			},
+			invalid: "titles[0].until: the topic is shown 1.0 s after the hook",
 		},
 	}
 
@@ -76,7 +87,15 @@ func TestValidateExample(t *testing.T) {
 
 			tt.cut(cut)
 
-			assert.Empty(t, Validate(cut, transcript))
+			errs := Validate(cut, transcript)
+			if tt.invalid != "" {
+				require.Len(t, errs, 1)
+				assert.Contains(t, errs[0].Error(), tt.invalid)
+
+				return
+			}
+
+			assert.Empty(t, errs)
 
 			length := ReelLength(cut, transcript)
 			assert.GreaterOrEqual(t, length, MinReelDuration)
