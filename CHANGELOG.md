@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Editor workflow hook (W2.1): the hook is the first 2–3 s of the reel and only has to catch the viewer — a teaser,
+  a coloured hook text with the subtitles under it, or her phrase with subtitles alone (`opening.hook.lines: []`);
+  the topic of the reel comes after it (`titles[].kind: topic` and/or her phrase). The trainer sets the hook herself:
+  `/reel <video> [caption] [хук: <text>]` and `хук:` in a `/reel-fix` edit write a `# Хук от тренера` section to
+  `requests.md` (the latest one counts); the editor follows it word for word and notes «Хук: set → done» in
+  `brief.md`. Subtitles are always there while she speaks (under the hook too), unless a coloured text repeats her
+  words; whole phrases by default. New findings of the critic: C7 — the trainer's hook is not in the reel, C8 —
+  speech without subtitles, H8 — text hard to read in the frames; H2 now asks whether the hook catches (a hook off the
+  topic is fine), M4 — no topic after the hook.
 - `reel` hook and readability (W2.2): `opening.hook.lines` may be empty — the hook is the speech with its subtitles
   (`animation: none`, no speed lines), the zoom and the time of the hook stay; a new title `kind: topic` (at most one,
   the first of the titles, up to 3 lines) is drawn as large as the hook with its shadow, still, the subtitles under it.
