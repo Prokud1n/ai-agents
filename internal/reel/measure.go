@@ -83,7 +83,8 @@ func (m *Measurer) Measure(ctx context.Context, dir string) (*MeasureResult, err
 		sourceLoudness = files.transcript.Loudness
 	}
 
-	threshold, source := SpeechThreshold(files.levels, sourceLoudness, loudness, levels)
+	level, source := SpeechThreshold(files.levels, sourceLoudness, loudness, levels)
+	threshold := level.Threshold
 
 	out := &Measure{
 		Duration:        roundTo(duration, measurePrecision),
@@ -97,7 +98,7 @@ func (m *Measurer) Measure(ctx context.Context, dir string) (*MeasureResult, err
 
 	scan := &soundScan{levels: levels, threshold: threshold, on: source != NoThreshold}
 	if scan.on {
-		out.Pauses = FindPauses(levels, threshold, MinPause, files.timeline.Words)
+		out.Pauses = FindPauses(levels, level, MinPause, files.timeline.Words)
 	}
 
 	out.Joints = scan.joints(files.timeline.Joints)

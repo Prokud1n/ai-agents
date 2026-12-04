@@ -2,6 +2,8 @@ package reel
 
 import (
 	"math"
+	"strings"
+	"unicode"
 
 	"github.com/Prokud1n/ai-agents/internal/subtitles"
 )
@@ -131,10 +133,16 @@ func titleTimes(cut *Cut, t *Transcript, l *reelLayout, hookEnd float64) []Timel
 	return out
 }
 
-// subtitleHeard are the starts of the sound of the words of every subtitle of a valid cut: its words from..to in the
-// order of the reel within its part.
-func subtitleHeard(cut *Cut, t *Transcript, l *reelLayout) [][]float64 {
-	out := make([][]float64, 0, len(cut.Subtitles))
+// heardWord is a word of Whisper in a subtitle: its text and where its sound starts in the reel.
+type heardWord struct {
+	text string
+	at   float64
+}
+
+// subtitleHeard are the words of every subtitle of a valid cut with the starts of their sound: its words from..to in
+// the order of the reel within its part.
+func subtitleHeard(cut *Cut, t *Transcript, l *reelLayout) [][]heardWord {
+	out := make([][]heardWord, 0, len(cut.Subtitles))
 
 	for _, s := range cut.Subtitles {
 		kind, times := MainPartKind, l.main
@@ -142,7 +150,7 @@ func subtitleHeard(cut *Cut, t *Transcript, l *reelLayout) [][]float64 {
 			kind, times = TeaserPartKind, l.teaser
 		}
 
-		var heard []float64
+		var heard []heardWord
 
 		in := false
 
@@ -157,7 +165,7 @@ func subtitleHeard(cut *Cut, t *Transcript, l *reelLayout) [][]float64 {
 			}
 
 			i, _ := t.WordIndex(w.ID)
-			heard = append(heard, times[i].heard)
+			heard = append(heard, heardWord{text: t.Words[i].Word, at: times[i].heard})
 
 			if w.ID == s.To {
 				break
@@ -171,19 +179,22 @@ func subtitleHeard(cut *Cut, t *Transcript, l *reelLayout) [][]float64 {
 }
 
 // revealTimes are the moments the words of a subtitle text (subtitles.RevealWords) become opaque: the sound of its
-// words in order when there are as many; otherwise (corrections, a number written otherwise) spread evenly from the
-// sound of the first word to that of the last one, uneven true. No words: nil.
-func revealTimes(text string, heard []float64) (times []float64, uneven bool) {
-	n := len(subtitles.RevealWords(text))
+// words in order when there are as many or they match with the hyphenated words (alignReveal); otherwise
+// (corrections, a number written otherwise) spread evenly from the sound of the first word to that of the last one,
+// uneven true. No words: nil.
+func revealTimes(text string, heard []heardWord) (times []float64, uneven bool) {
+	tokens := subtitles.RevealWords(text)
+	n := len(tokens)
+
 	if n == 0 || len(heard) == 0 {
 		return nil, false
 	}
 
-	if n == len(heard) {
-		return append([]float64{}, heard...), false
+	if aligned, ok := alignReveal(tokens, heard); ok {
+		return aligned, false
 	}
 
-	first, last := heard[0], heard[len(heard)-1]
+	first, last := heard[0].at, heard[len(heard)-1].at
 	times = make([]float64, 0, n)
 
 	for i := range n {
@@ -196,4 +207,58 @@ func revealTimes(text string, heard []float64) (times []float64, uneven bool) {
 	}
 
 	return times, true
+}
+
+// alignReveal gives every word of the text the sound of its word of Whisper, one by one. A hyphenated word of the text
+// is two words of Whisper when the first of them is its part before the hyphen («онлайн» «тренировках» for
+// «онлайн-тренировках»), a hyphenated word of Whisper is two words of the text when the first of them is its part
+// before the hyphen (both get its sound). ok false when the words do not come out even.
+func alignReveal(tokens []string, heard []heardWord) ([]float64, bool) {
+	times := make([]float64, 0, len(tokens))
+	j := 0
+
+	for i := 0; i < len(tokens); i++ {
+		if j >= len(heard) {
+			return nil, false
+		}
+
+		times = append(times, heard[j].at)
+
+		switch {
+		case len(tokens) == len(heard):
+			j++
+		case j+1 < len(heard) && splitsInto(tokens[i], heard[j].text):
+			j += 2
+		case i+1 < len(tokens) && splitsInto(heard[j].text, tokens[i]):
+			times = append(times, heard[j].at)
+			i++
+			j++
+		default:
+			j++
+		}
+	}
+
+	return times, j == len(heard)
+}
+
+// splitsInto: whole is hyphenated and part is its part before the first hyphen (by the letters and digits, the case
+// and «ё» ignored).
+func splitsInto(whole, part string) bool {
+	head, _, hyphenated := strings.Cut(strings.TrimLeft(spelled(whole), "-"), "-")
+
+	return hyphenated && head != "" && head == strings.ReplaceAll(spelled(part), "-", "")
+}
+
+// spelled is the letters, digits and hyphens of a word, lower case, «ё» as «е».
+func spelled(word string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == 'ё' || r == 'Ё':
+			return 'е'
+		case r == '-' || unicode.IsLetter(r) || unicode.IsDigit(r):
+			return unicode.ToLower(r)
+		default:
+			return -1
+		}
+	}, word)
 }

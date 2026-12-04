@@ -43,27 +43,45 @@ const (
 	NoThreshold ThresholdSource = "none"
 )
 
-// SpeechThreshold is the threshold of speech of the reel (dBFS) and where it came from; 0 with NoThreshold.
+// SpeechLevel is the threshold of speech of a reel and the level of its quiet ending (Levels.Ending), dBFS.
+type SpeechLevel struct {
+	Threshold float64
+	Ending    float64
+}
+
+// SpeechThreshold is the threshold of speech of the reel (dBFS) and where it came from; zero with NoThreshold. It is
+// the threshold reel render cut by (SpeechOptions of the floor and the loud speech of levels.json; an older
+// levels.json with the rough cut's threshold gets it too), moved by the gain of the render.
 func SpeechThreshold(
 	source *Levels,
 	sourceLoudness, reelLoudness *ffmpeg.Loudness,
 	reel *ffmpeg.Levels,
-) (float64, ThresholdSource) {
+) (SpeechLevel, ThresholdSource) {
 	if source != nil && source.Contrast && sourceLoudness != nil && reelLoudness != nil {
-		return roundTo(source.Threshold+reelLoudness.Integrated-sourceLoudness.Integrated, dbPrecision),
-			SourceShiftedThreshold
+		gain := reelLoudness.Integrated - sourceLoudness.Integrated
+
+		return speechLevelOf(source.Floor+gain, source.Loud+gain), SourceShiftedThreshold
 	}
 
 	if reel == nil {
-		return 0, NoThreshold
+		return SpeechLevel{}, NoThreshold
 	}
 
 	floor, loud, ok := roughcut.LevelStats(reel)
 	if !ok || !roughcut.HasLevelContrast(floor, loud) {
-		return 0, NoThreshold
+		return SpeechLevel{}, NoThreshold
 	}
 
-	return roundTo(roughcut.SpeechThreshold(floor, loud), dbPrecision), ReelThreshold
+	return speechLevelOf(floor, loud), ReelThreshold
+}
+
+// speechLevelOf is the threshold of speech of reel render (SpeechOptions) and the level of the quiet ending of a sound
+// with the noise floor and the loud speech.
+func speechLevelOf(floor, loud float64) SpeechLevel {
+	return SpeechLevel{
+		Threshold: roundTo(SpeechOptions().Threshold(floor, loud), dbPrecision),
+		Ending:    roundTo(roughcut.SpeechThreshold(floor, loud), dbPrecision),
+	}
 }
 
 // speechWindows marks the windows above the threshold, without the clicks (bursts of maxClick windows or shorter
@@ -107,13 +125,14 @@ func eachRun(speech []bool, fn func(i, j int)) {
 
 // FindPauses are the silences under the threshold longer than minLength inside the speech of the reel (not before its
 // first or after its last speech window). Clicks do not break a silence, and with the words of the timeline neither
-// does a burst that overlaps no word (widened by WordMargin): a breath, a noise.
-func FindPauses(levels *ffmpeg.Levels, threshold, minLength float64, words []TimelineWord) []MeasurePause {
+// does a burst that overlaps no word (widened by WordMargin): a breath, a noise. The quiet ending of the speech on
+// both sides of a silence (over level.Ending, at most roughcut.MaxQuietEnding) is not in it, as reel render keeps it.
+func FindPauses(levels *ffmpeg.Levels, level SpeechLevel, minLength float64, words []TimelineWord) []MeasurePause {
 	if levels == nil || levels.Window <= 0 {
 		return []MeasurePause{}
 	}
 
-	speech := speechWindows(levels.DB, threshold)
+	speech := speechWindows(levels.DB, level.Threshold)
 	if len(words) > 0 {
 		speech = wordSpeech(speech, levels.Window, words)
 	}
@@ -127,7 +146,8 @@ func FindPauses(levels *ffmpeg.Levels, threshold, minLength float64, words []Tim
 		}
 
 		if lastSpeech >= 0 && i-lastSpeech > 1 {
-			start, end := float64(lastSpeech+1)*levels.Window, float64(i)*levels.Window
+			from, to := withoutEndings(levels, level.Ending, lastSpeech+1, i)
+			start, end := float64(from)*levels.Window, float64(to)*levels.Window
 			if end-start > minLength {
 				pauses = append(pauses, MeasurePause{
 					ReelStart: roundTo(start, measurePrecision),
@@ -141,6 +161,24 @@ func FindPauses(levels *ffmpeg.Levels, threshold, minLength float64, words []Tim
 	}
 
 	return pauses
+}
+
+// withoutEndings is the silence [from, to) (window indexes) without the quiet endings of the speech on its sides: the
+// windows over ending right after the speech before it and right before the speech after it, at most
+// roughcut.MaxQuietEnding of each.
+func withoutEndings(levels *ffmpeg.Levels, ending float64, from, to int) (start, end int) {
+	most := int(math.Round(roughcut.MaxQuietEnding / levels.Window))
+	start, end = from, to
+
+	for start < end && start-from < most && levels.DB[start] > ending {
+		start++
+	}
+
+	for end > start && to-end < most && levels.DB[end-1] > ending {
+		end--
+	}
+
+	return start, end
 }
 
 // wordSpeech keeps the runs of speech windows that overlap a word (widened by WordMargin).

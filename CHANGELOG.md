@@ -819,6 +819,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Pauses and joints of `reel render` on a clean source (W1.6): the threshold of speech of `reel render` and
+  `reel measure` is at least 21 dB under the loud speech (it was 40 % of the way from the room to the speech, 37 dB
+  under it on the first live run), so breaths and the room between the phrases are silence for both, while the quiet
+  ending of a word (a fricative, a decay) is kept up to 0.15 s and not counted in a pause; `levels.json` gives this
+  threshold and the old one as `ending`. A piece ends 0.06–0.1 s after the sound of its last word, not at the end of a
+  word the recognition stretched into the silence (up to 0.7 s of silence at a joint before), and starts before the
+  sound of its first word, never in the middle of the breath before it; every silence inside a piece longer than
+  0.3 s is pressed to 0.15 s, also one inside a word the recognition stretched over a pause (pauses of 0.7–0.9 s were
+  left). On the first live run the pauses over 0.5 s went from 9 to none and the reel from 58.6 to about 52 s. A
+  subtitle with a hyphenated word the recognition split in two («онлайн» «занятия» for one word of the text) or
+  joined is revealed word by word, not evenly. `/reel` and `/reel-fix` choose the best round without the findings
+  `[render]`: a round with only the program's findings wins over one with an editing one.
 - The trainer's subtitles, polish (T3.31): the question under a section heading at a joint of the cut is shown 0.2 s
   after the joint even when the speech recognition starts its first word later (it was up to 0.36 s after the voice
   under the second heading), unless the reading of the heading is said before it; a word the recognition capitalized

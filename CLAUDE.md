@@ -682,9 +682,9 @@ transcript.json сразу → luma; существующий transcript.json н
 `roughcut.LevelStats`/`SpeechThreshold`/`HasLevelContrast` экспортированы для `levels.json` (поведение склейки то же).
 `reel render` (W1.2, `internal/reel`: `Renderer` в `render.go`, раскладка `layout.go`, тайминг `texts.go`, кадр
 `framing.go`) — решений о содержании нет: `Validate` (ошибки — `InvalidCutError`, код 1) → probe (`roughcut.TargetFrameRate`)
-→ куски в порядке рилс (тизер первым) режет `roughcut.CutSpan` (тот же `buildIntervals` с `cutGrid`, что у склейки: начало
-у звука первого слова не в звуке вырезанного перед ним, хвост до `removedBorder` следующего, паузы > `reel.PauseLimit` 0,3 с
-— `cutGrid.pause`; без контраста — поля 0,12/0,18; `SnapToFrames`); куски подряд по исходнику (`B.from` = `A.to`+1) —
+→ куски в порядке рилс (тизер первым) режет `roughcut.CutSpan` (тот же `buildIntervals` с `cutGrid`, что у склейки, но
+`pieces` и порог `reel.SpeechOptions`, W1.6: начало — `pieceLead`, хвост — `pieceTail`, паузы > `reel.PauseLimit` 0,3 с —
+`cutGrid.pause` и `compressSilences`; без контраста — поля 0,12/0,18; `SnapToFrames`); куски подряд по исходнику (`B.from` = `A.to`+1) —
 один `CutSpan` и делятся в середине паузы между ними (`splitRun`) → parts/joints (`teaser`/`cut`/`pause`)/words по
 кадровой сетке; у слова ещё `heard` — начало звука (`roughcut.Onsets.Start` = `speechStart` не раньше конца прошлого
 слова и начала части; без контраста — Whisper), `timeline.words` — по Whisper. Субтитр: от звука первого слова (в своей
@@ -726,8 +726,9 @@ part) до звука следующего, если пауза ≤ 0,5 с, ин
   тексты — константы. `ExplicitSubtitle.Reveal` (`revealLines`): строка видна сразу с `\1a`/`\4a` на 65 % прозрачнее
   стиля, каждое слово с буквой или цифрой (`RevealWords`; «—» берёт вид слова перед ним) — `\t(t,t+80,…)` к стилю от
   `heard` своего слова; сказанное до начала субтитра (сдвиг под хук) — сразу непрозрачно. `reel.subtitleHeard` — `heard`
-  слов `from..to` в порядке рилс в своей part, `revealTimes` — по порядку, при другом числе слов текста — равномерно от
-  первого до последнего с warn. `underHook`: остаток после хука < `reel.MinShiftedShown` 0,5 с — `hidden`; `warnConfig`
+  и текст слов `from..to` в порядке рилс в своей part, `revealTimes` — по порядку; при другом числе слов —
+  `alignReveal` (W1.6: дефисное слово текста = 2 слова Whisper, если первое — его часть до дефиса, и наоборот), иначе
+  равномерно от первого до последнего с warn. `underHook`: остаток после хука < `reel.MinShiftedShown` 0,5 с — `hidden`; `warnConfig`
   — порядок по срезу. Проверка — `subtitles.TestRevealLines`, `TestTypewriterSteps`, `TestTypedText`,
   `TestExplicitTypewriterHook`, `TestSpeedLinesGeometry`, `TestSpeedLineEvents`, `TestCameraEvents`,
   `TestCameraItemsPlaces`, `reel.TestRevealTimes`, `TestSubtitleHeard`, `TestUnderHook`, с ffmpeg —
@@ -735,10 +736,12 @@ part) до звука следующего, если пауза ≤ 0,5 с, ин
   первые 0,5 с хука и нет после 1,5 с; красная точка REC на тизере; время рендера — в логе, как и у
   `TestRenderWithFFmpeg`).
 - reel measure/retranscribe/frames (W1.3) — данные контролёра, решений нет. `Measurer` (`measure.go`, чистые функции —
-  `levelscan.go`): `reel.SpeechThreshold` — порог `levels.json`, сдвинутый на громкость рилс − громкость исходника
-  (`transcript.json`), иначе по уровням рилс (`roughcut.LevelStats`), без контраста — `NoThreshold` (пауз нет,
+  `levelscan.go`): `reel.SpeechThreshold` — порог render (`SpeechOptions` от floor/loud `levels.json`, W1.6) и уровень
+  окончания (`SpeechLevel.Ending`), сдвинутые на громкость рилс − громкость исходника (`transcript.json`), иначе по
+  уровням рилс (`roughcut.LevelStats`), без контраста — `NoThreshold` (пауз нет,
   `speech_at_cut` false, начало слова — по Whisper); источник — `threshold_source` (`source_shifted`/`reel`/`none`).
-  `FindPauses` — тишина > `MinPause` 0,25 с между первым и последним окном речи; щелчок ≤ 2 окон и всплеск, не
+  `FindPauses` — тишина > `MinPause` 0,25 с между первым и последним окном речи, без тихих окончаний по краям
+  (`withoutEndings`: окна над `Ending`, ≤ `roughcut.MaxQuietEnding`); щелчок ≤ 2 окон и всплеск, не
   задевающий ни одного слова timeline ± `WordMargin` 50 мс (вдох), её не рвут; `JointLevels` — максимум окон
   ±`JointReach` 30 мс; `SoundOnset` — подъём звука у начала слова ±`OnsetReach` 0,3 с, не раньше конца слова перед ним;
   лаг субтитра — по `cut.subtitles[i].from` с его `part` (тизер повторяет слова), заголовка — по `at`; `onset`
@@ -758,6 +761,24 @@ part) до звука следующего, если пауза ≤ 0,5 с, ин
   шрифта — без подписей с предупреждением. Проверка с ffmpeg — `TestMeasureWithFFmpeg`, `TestFramesOfRoundWithFFmpeg`,
   `TestFramesCaptionsWithFFmpeg`, `TestFramesJointSidesWithFFmpeg`, `TestFramesOfSourceWithFFmpeg`,
   `TestFramesOfRotatedSourceWithFFmpeg`, `ffmpeg.TestRunnerFrameAndLoudness`; без ключа — `TestRunRetranscribeWithoutKey`.
+- Порог речи и стыки reel (W1.6, по первому живому прогону: чистый исходник, комната на 62 dB ниже речи, порог
+  по доле диапазона — на 37 dB ниже, вдохи и комната между фразами — «речь»: хвосты до растянутого конца слова, несжатые
+  паузы 0,7–1,2 с, начало куска посреди вдоха). `roughcut.SpeechOptions{BelowLoud}` — порог не ниже `loud − BelowLoud`
+  (`reel.SpeechBelowLoud` 21 dB: вдохи и шумы между словами на живом исходнике — 20,6–40 dB под громкой речью, вдох
+  на стыке — 21,9, пик любого слова — не ниже 15,5 dB под ней; под порогом 34 из 36 вдохов, у порога склейки — 7); нулевые
+  опции — порог склейки, продукт не меняется. `speechLevels.ending` — порог склейки: окна над ним сразу за речью —
+  её тихое окончание (`withEnding`, ≤ `maxQuietEnding` 0,15 с) в `heardEdge`/`silentEdge`; у склейки `ending` =
+  `threshold`, ничего не меняется. `cutGrid.pieces` (только `CutSpan`): `pieceLead` — тихий кадр за `PadBefore`…`leadMin`
+  до звука первого слова (`cutSpeechStart` до `minWordSound` внутри слова, не раньше `removedBorder`) — вдох перед словом
+  не входит; `pieceTail` — tailMin…tailMax после звука последнего слова (`cutSpeechEnd`, не по концу Whisper), только у
+  вырезанного продолжения (у конца исходника — `tail`); `pauseEdges` — края паузы до `minWordSound` внутри слов и до
+  соседнего слова, без ограничения серединой (раскладка отдаёт слово ближайшему интервалу); `compressSilences` — любая
+  тишина под порогом внутри интервала (и внутри растянутого слова Whisper) > MaxPause сжимается до `breathPause`, кроме
+  тишины с целым словом над `ending` (`holdsQuietWord`). `levels.json`: `threshold` — порог reel, `ending` — порог
+  склейки; measure пересчитывает порог из `floor`/`loud`, так что старый `levels.json` даёт тот же. Проверка —
+  `roughcut.TestCutSpanBreaths`, `TestQuietEndingWithReelThreshold`, `TestCompressSilencesQuietWord`,
+  `TestSpeechOptionsThreshold`, `reel.TestRenderAndMeasureAgree` (render без пауз и речи на стыках по порогу measure),
+  `TestFindPausesWithoutEndings`, `TestSpeechThreshold`, `TestRevealTimes`.
 
 ### База знаний
 

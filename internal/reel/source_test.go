@@ -34,10 +34,11 @@ func TestNewLevels(t *testing.T) {
 		{
 			name:  "speech over silence",
 			input: levelsOf(speech...),
-			// The threshold: 40 % of the way from the floor to the loud speech, at least 10 dB over the floor.
+			// The threshold: SpeechBelowLoud under the loud speech; the ending — the rough cut's threshold, 40 % of
+			// the way from the floor to the loud speech.
 			expected: &Levels{
 				Window: ffmpeg.LevelWindow, DB: append(repeated(-60, 100), repeated(-20.12, 100)...),
-				Floor: -60, Loud: -20.12, Threshold: -44.05, Contrast: true,
+				Floor: -60, Loud: -20.12, Threshold: -41.12, Ending: -44.05, Contrast: true,
 			},
 		},
 		{

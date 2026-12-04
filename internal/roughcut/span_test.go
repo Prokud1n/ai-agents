@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/Prokud1n/ai-agents/internal/providers/ffmpeg"
 	"github.com/Prokud1n/ai-agents/internal/transcription"
@@ -29,8 +30,8 @@ func TestCutSpan(t *testing.T) {
 	}{
 		{
 			name: "by the sound: the pause compressed, the edges at the sound", from: 1, to: 3, levels: sound,
-			// w1 starts where the sound of w0 ends (1.5), not in it; the pause 2.0–3.0 is cut down to a breath.
-			expected: []Interval{{Start: 1.5, End: 2.1}, {Start: 2.933, End: 4.067}},
+			// w1 starts at its lead after the sound of w0 (1.5), not in it; the pause 2.0–3.0 is cut down to a breath.
+			expected: []Interval{{Start: 1.533, End: 2.1}, {Start: 2.933, End: 4.067}},
 		},
 		{
 			name: "by the margins without levels", from: 1, to: 3,
@@ -74,10 +75,10 @@ func TestOnsets(t *testing.T) {
 		from     float64
 		expected float64
 	}{
-		{name: "Whisper early: at the sound", onsets: NewOnsets(sound), word: early, expected: 1.15},
-		{name: "Whisper late: at the sound", onsets: NewOnsets(sound), word: late, from: 1.6, expected: 2.45},
-		{name: "never before from", onsets: NewOnsets(sound), word: late, from: 2.48, expected: 2.48},
-		{name: "without contrast: Whisper's start", onsets: NewOnsets(nil), word: early, expected: 1.0},
+		{name: "Whisper early: at the sound", onsets: NewOnsets(sound, SpeechOptions{}), word: early, expected: 1.15},
+		{name: "Whisper late: at the sound", onsets: NewOnsets(sound, SpeechOptions{}), word: late, from: 1.6, expected: 2.45},
+		{name: "never before from", onsets: NewOnsets(sound, SpeechOptions{}), word: late, from: 2.48, expected: 2.48},
+		{name: "without contrast: Whisper's start", onsets: NewOnsets(nil, SpeechOptions{}), word: early, expected: 1.0},
 	}
 
 	for _, tt := range tests {
@@ -85,6 +86,238 @@ func TestOnsets(t *testing.T) {
 			t.Parallel()
 
 			assert.InDelta(t, tt.expected, tt.onsets.Start(tt.word, tt.from), 0.011)
+		})
+	}
+}
+
+// The sound of a clean source of the first live run of reel render (W1.6), synthetic: the room 62 dB under the speech,
+// breaths 34 dB over the room — over the rough cut's threshold (-57.2), under the reel's (-41).
+const (
+	cleanFloor  = -82.0
+	cleanSpeech = -20.0
+	cleanBreath = -48.0
+	reelBelow   = 21.0
+)
+
+// cleanSound is the level of a clean source: the room with the spans at their levels.
+func cleanSound(duration float64, spans ...[3]float64) *ffmpeg.Levels {
+	l := soundOf(duration, spans...)
+	for i, db := range l.DB {
+		if db == testFloor {
+			l.DB[i] = cleanFloor
+		}
+	}
+
+	return l
+}
+
+func TestSpeechOptionsThreshold(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		options     SpeechOptions
+		floor, loud float64
+		expected    float64
+	}{
+		{name: "the rough cut: 40 % of the range", floor: cleanFloor, loud: cleanSpeech, expected: -57.2},
+		{
+			name: "a clean source: under the loud speech", options: SpeechOptions{BelowLoud: reelBelow},
+			floor: cleanFloor, loud: cleanSpeech, expected: -41,
+		},
+		{
+			name: "a noisy source: the share of the range is higher", options: SpeechOptions{BelowLoud: reelBelow},
+			floor: -50, loud: cleanSpeech, expected: -38,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.InDelta(t, tt.expected, tt.options.Threshold(tt.floor, tt.loud), 1e-9)
+		})
+	}
+}
+
+// keptWithin is how much of [from, to] of the source the intervals keep.
+func keptWithin(keep []Interval, from, to float64) float64 {
+	total := 0.0
+	for _, iv := range keep {
+		total += max(min(iv.End, to)-max(iv.Start, from), 0)
+	}
+
+	return total
+}
+
+// TestCutSpanBreaths: the edges of a piece and its pauses with breaths and the words Whisper stretched over them. With
+// the reel's threshold a breath is silence: it stays out of the tail and the start of a piece, a pause with it is
+// compressed; with the rough cut's one it is speech and stays.
+func TestCutSpanBreaths(t *testing.T) {
+	t.Parallel()
+
+	reel := SpeechOptions{BelowLoud: reelBelow}
+
+	tests := []struct {
+		name     string
+		words    []transcription.Word
+		from, to int
+		sound    *ffmpeg.Levels
+		options  SpeechOptions
+		check    func(t *testing.T, keep []Interval)
+	}{
+		{
+			// «два» sounds 1.6–2.0, Whisper stretches it to 2.6 over the room and a breath; «три» is cut.
+			name:  "the tail at the sound of a stretched word, the breath before the removed word out",
+			words: []transcription.Word{word("раз", 1.0, 1.5), word("два", 1.6, 2.6), word("три", 2.8, 3.2)},
+			from:  0, to: 1, options: reel,
+			sound: cleanSound(4, [3]float64{1.0, 1.5, cleanSpeech}, [3]float64{1.6, 2.0, cleanSpeech},
+				[3]float64{2.3, 2.5, cleanBreath}, [3]float64{2.8, 3.2, cleanSpeech}),
+			check: func(t *testing.T, keep []Interval) {
+				t.Helper()
+				require.NotEmpty(t, keep)
+				end := keep[len(keep)-1].End
+				assert.GreaterOrEqual(t, end, 2.0+tailMin-1e-3, "the decay of «два» kept")
+				assert.LessOrEqual(t, end, 2.0+tailMax+1e-3, "not to Whisper's end")
+			},
+		},
+		{
+			name:  "the rough cut's threshold: the breath is speech and stays in the tail",
+			words: []transcription.Word{word("раз", 1.0, 1.5), word("два", 1.6, 2.6), word("три", 2.8, 3.2)},
+			from:  0, to: 1,
+			sound: cleanSound(4, [3]float64{1.0, 1.5, cleanSpeech}, [3]float64{1.6, 2.0, cleanSpeech},
+				[3]float64{2.3, 2.5, cleanBreath}, [3]float64{2.8, 3.2, cleanSpeech}),
+			check: func(t *testing.T, keep []Interval) {
+				t.Helper()
+				require.NotEmpty(t, keep)
+				assert.GreaterOrEqual(t, keep[len(keep)-1].End, 2.5-1e-3)
+			},
+		},
+		{
+			// «два» sounds from 1.5, Whisper starts it at 1.15, in the breath 1.2–1.4 after the removed «раз».
+			name:  "the start after the breath before the first word",
+			words: []transcription.Word{word("раз", 0.5, 0.9), word("два", 1.15, 1.8), word("три", 1.9, 2.3)},
+			from:  1, to: 2, options: reel,
+			sound: cleanSound(3, [3]float64{0.5, 0.9, cleanSpeech}, [3]float64{1.2, 1.4, cleanBreath},
+				[3]float64{1.5, 1.8, cleanSpeech}, [3]float64{1.9, 2.3, cleanSpeech}),
+			check: func(t *testing.T, keep []Interval) {
+				t.Helper()
+				require.NotEmpty(t, keep)
+				assert.GreaterOrEqual(t, keep[0].Start, 1.4-1e-3, "not in the breath")
+				assert.LessOrEqual(t, keep[0].Start, 1.5-leadMin+1e-3, "the lead before «два»")
+			},
+		},
+		{
+			// Whisper gives «два» 1.4–2.6 with no gap after «раз»: its sound is 2.2–2.6, a breath 1.8–2.0 before it.
+			name:  "a pause with a breath inside a stretched word is compressed",
+			words: []transcription.Word{word("раз", 1.0, 1.4), word("два", 1.4, 2.6), word("три", 2.7, 3.0)},
+			from:  0, to: 2, options: reel,
+			sound: cleanSound(4, [3]float64{1.0, 1.4, cleanSpeech}, [3]float64{1.8, 2.0, cleanBreath},
+				[3]float64{2.2, 2.6, cleanSpeech}, [3]float64{2.7, 3.0, cleanSpeech}),
+			check: func(t *testing.T, keep []Interval) {
+				t.Helper()
+				assert.LessOrEqual(t, keepWithinPause(keep), breathPause+0.04, "to a breath of silence")
+				assert.InDelta(t, 0.4, keptWithin(keep, 2.2, 2.6), 1e-3, "«два» whole")
+			},
+		},
+		{
+			name:  "the rough cut's threshold: the breath stays in the pause",
+			words: []transcription.Word{word("раз", 1.0, 1.4), word("два", 1.4, 2.6), word("три", 2.7, 3.0)},
+			from:  0, to: 2,
+			sound: cleanSound(4, [3]float64{1.0, 1.4, cleanSpeech}, [3]float64{1.8, 2.0, cleanBreath},
+				[3]float64{2.2, 2.6, cleanSpeech}, [3]float64{2.7, 3.0, cleanSpeech}),
+			check: func(t *testing.T, keep []Interval) {
+				t.Helper()
+				assert.Greater(t, keepWithinPause(keep), 0.4)
+			},
+		},
+		{
+			// One word of Whisper over two heard ones with 0.8 s of the room between them.
+			name:  "a silence inside one word of Whisper is compressed",
+			words: []transcription.Word{word("раз", 1.0, 2.4), word("два", 2.5, 2.9)},
+			from:  0, to: 1, options: reel,
+			sound: cleanSound(4, [3]float64{1.0, 1.4, cleanSpeech}, [3]float64{2.2, 2.4, cleanSpeech},
+				[3]float64{2.5, 2.9, cleanSpeech}),
+			check: func(t *testing.T, keep []Interval) {
+				t.Helper()
+				assert.LessOrEqual(t, keptWithin(keep, 1.4, 2.2), breathPause+0.04)
+				assert.InDelta(t, 0.4, keptWithin(keep, 1.0, 1.4), 1e-3)
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			tt.check(t, CutSpan(&SpanData{
+				Words: tt.words, From: tt.from, To: tt.to, Levels: tt.sound, Duration: 4, FrameRate: testFPS,
+				MaxPause: 0.3, Speech: tt.options,
+			}))
+		})
+	}
+}
+
+// keepWithinPause is the silence the intervals keep between the end of «раз» (1.4) and the sound of «два» (2.2).
+func keepWithinPause(keep []Interval) float64 {
+	return keptWithin(keep, 1.4, 2.2)
+}
+
+// TestQuietEndingWithReelThreshold: a fricative ending under the reel's threshold (over the rough cut's) is kept after
+// the speech, up to maxQuietEnding, then the tail.
+func TestQuietEndingWithReelThreshold(t *testing.T) {
+	t.Parallel()
+
+	const fricative = -46.0
+
+	tests := []struct {
+		name     string
+		ending   float64 // the end of the fricative after the speech ending at 1.4
+		expected float64 // the end of the heard word
+	}{
+		{name: "a short ending", ending: 1.5, expected: 1.5},
+		{name: "a long one: maxQuietEnding of it", ending: 1.7, expected: 1.4 + maxQuietEnding},
+		{name: "none", ending: 1.4, expected: 1.4},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			levels := newSpeechLevelsWith(cleanSound(3, [3]float64{1.0, 1.4, cleanSpeech},
+				[3]float64{1.4, tt.ending, fricative}), SpeechOptions{BelowLoud: reelBelow})
+			require.NotNil(t, levels)
+
+			// Whisper ends the word at 1.9, in the silence.
+			assert.InDelta(t, tt.expected, levels.cutSpeechEnd(1.9, 1.08, 2.2), 1e-6)
+		})
+	}
+}
+
+func TestCompressSilencesQuietWord(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		quiet    float64 // the level of the word 1.6–1.8 between «раз» and «три»
+		expected int     // intervals
+	}{
+		{name: "a word said under the threshold keeps its silence", quiet: -50, expected: 1},
+		{name: "a word of Whisper in the room does not", quiet: cleanFloor, expected: 2},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			levels := newSpeechLevelsWith(cleanSound(3, [3]float64{1.0, 1.3, cleanSpeech},
+				[3]float64{1.6, 1.8, tt.quiet}, [3]float64{2.2, 2.6, cleanSpeech}), SpeechOptions{BelowLoud: reelBelow})
+			require.NotNil(t, levels)
+
+			grid := &cutGrid{levels: levels, fps: testFPS, pieces: true}
+			words := []transcription.Word{word("раз", 1.0, 1.3), word("два", 1.6, 1.8), word("три", 2.2, 2.6)}
+
+			assert.Len(t, grid.compressSilences([]Interval{{Start: 0.9, End: 2.7}}, words, 0.3), tt.expected)
 		})
 	}
 }
