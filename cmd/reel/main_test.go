@@ -274,7 +274,7 @@ func TestRunValidate(t *testing.T) {
 				"segments": [{"from": "w0", "to": "w9", "zoom": 1}], "subtitles": [], "subtitle_reveal": "phrase",
 				"titles": []}`,
 			expectedCode: exitInvalid,
-			stdout:       []string{"opening.hook.lines[0]: the line is 1380 px wide at the smallest scale 50 %"},
+			stdout:       []string{"opening.hook.lines[0]: the line is 1394 px wide at the smallest scale 50 %"},
 		},
 		{
 			name:         "unknown field",

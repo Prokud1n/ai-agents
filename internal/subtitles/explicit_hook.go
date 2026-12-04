@@ -15,13 +15,6 @@ const (
 	explicitHookGrowth = 1.25
 	// explicitHookSide: the hook's lines take up to 90 % of the width of the frame.
 	explicitHookSide = 54
-	// explicitHookWidth: libass draws a line of Fira Sans Extra Condensed ExtraBold (from the left edge of its first
-	// letter to the right edge of its last one) this share of the width its advances give at the font size: the side
-	// bearings of the edge letters (W2.3, measured on the render of 04.12: a line of 16 capitals at the scale 88 %
-	// estimated 1017 × 0.88 = 895 px by the advances, drawn 886 px — 0.99; TestHookWidthWithFFmpeg keeps it within 3 %).
-	// The 0.82 of W2.2 was calibrated on a line already drawn at 82 % (967 × 0.82 = 792): it took the hook for
-	// narrower than it is, and libass wrapped a line that «fit» into one more.
-	explicitHookWidth = 0.99
 	// explicitTextBottom: the hook (or the topic) with the subtitles under it stays in the top this share of the frame
 	// (over the face: at hook.zoom 1.3 it is at about 30–60 % of the height); when they do not fit, the hook moves up to
 	// the top line and is made smaller, the subtitles are never pushed lower.
@@ -33,11 +26,16 @@ const (
 )
 
 // ExplicitStyle is the style of reel render: the trainer's (DefaultStyle) with the larger hook and topic of W2.2.
+//
+// The width of its lines is the sum of the advances of Fira Sans Extra Condensed ExtraBold (hookTextWidth) with no
+// correction (W2.3): libass draws a line from the left edge of its first letter to the right edge of its last one at
+// 0.99–1.01 of it (the render of 04.12: 16 capitals at 88 % estimated 895 px, drawn 886; TestHookWidthWithFFmpeg on
+// the CI: 1.004–1.007, kept within 3 %). The correction of 0.82 of W2.2 was taken on a line already drawn at 82 %
+// (967 × 0.82 = 792): it took the hook for narrower than it is, and libass wrapped a line that «fit» into one more.
 func ExplicitStyle() Style {
 	style := DefaultStyle()
 	style.Hook.Size = int(math.Round(float64(style.Hook.Size) * explicitHookGrowth))
 	style.Hook.MarginSide = explicitHookSide
-	style.Hook.widthFactor = explicitHookWidth
 
 	return style
 }

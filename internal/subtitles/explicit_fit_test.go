@@ -23,7 +23,7 @@ const (
 	fitLineTwo  = "КОТОРЫЕ ДЕЛАЮТ ВСЕ"
 	fitWideLine = "ЖЖЖЖЖЖЖЖЖЖЖЖЖЖЖЖЖЖЖЖЖЖЖЖЖЖЖЖ"
 	fitTopic    = fitLineOne + "\n" + fitLineTwo
-	// widthTolerance: libass draws a line of the hook within 3 % of its estimate (explicitHookWidth).
+	// widthTolerance: libass draws a line of the hook within 3 % of its estimate (hookTextWidth).
 	widthTolerance = 0.03
 	// underText and pastText are the subtitles of the overlap tests: under the hook (or the topic) of 1–3 s for 1 s,
 	// and started 0.03 s before it ends.
@@ -106,7 +106,7 @@ func TestFitExplicitLine(t *testing.T) {
 		fits  bool
 		scale [2]int
 	}{
-		{name: "19 capitals: 84 % of the size", input: fitLineOne, fits: true, scale: [2]int{80, 85}},
+		{name: "19 capitals: 83 % of the size", input: fitLineOne, fits: true, scale: [2]int{80, 85}},
 		{name: "a short line: larger than the size", input: "СТОП", fits: true, scale: [2]int{fullScaleX, 1000}},
 		{name: "28 of the widest: not even at the smallest scale", input: fitWideLine, scale: [2]int{30, 40}},
 		{name: "lower case is measured as the capitals it is drawn in", input: "три ошибки в планке", fits: true,
@@ -186,7 +186,7 @@ func TestExplicitMinOverlap(t *testing.T) {
 }
 
 // TestHookWidthWithFFmpeg: libass draws the lines of the hook of reel render as wide as hookTextWidth estimates them
-// (explicitHookWidth) within 3 %, two lines of 19 and 18 capitals in two lines (none wrapped) within 90 % of the
+// (by the advances of the font) within 3 %, two lines of 19 and 18 capitals in two lines (none wrapped) within 90 % of the
 // width.
 func TestHookWidthWithFFmpeg(t *testing.T) {
 	t.Parallel()

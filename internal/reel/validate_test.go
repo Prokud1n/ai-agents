@@ -644,14 +644,14 @@ func TestWidthErrors(t *testing.T) {
 		{
 			name:     "a line of the hook",
 			cut:      func(c *Cut) { c.Opening.Hook.Lines = []string{hookText, wide} },
-			expected: []string{"opening.hook.lines[1]: the line is 1380 px wide at the smallest scale 50 %"},
+			expected: []string{"opening.hook.lines[1]: the line is 1394 px wide at the smallest scale 50 %"},
 		},
 		{
 			name: "a line of the topic",
 			cut: func(c *Cut) {
 				c.Titles = []Title{{Text: topicTitle + "\n" + wide, Kind: TopicTitleKind, At: w4, Until: w9}}
 			},
-			expected: []string{"titles[0].text: line 2: the line is 1380 px wide"},
+			expected: []string{"titles[0].text: line 2: the line is 1394 px wide"},
 		},
 		{
 			name: "a section title is not the hook's size",

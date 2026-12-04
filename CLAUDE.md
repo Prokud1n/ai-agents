@@ -343,9 +343,8 @@ part) до звука следующего, если пауза ≤ 0,5 с, ин
   хук без строк с темой — `TestValidateExample`) — в паре с validate. Субтитры под хуком — в своё время
   (`underHook` → `BelowUnderHook`, `shifted`/`hidden` и `MinShiftedShown` удалены; measure — лаг как у любого
   субтитра). explicit-путь (`subtitles.ExplicitStyle`: продуктовый `DefaultStyle`/`style.yaml` не меняются): хук и тема
-  ×1,25 (`explicitHookGrowth`, кегль 153), поля 54 px (строка ≤ 90 % ширины), `HookStyle.widthFactor` 0,99 (W2.3; было 0,82
-  — калибровка по уже ужатой строке) — libass рисует Fira ExtraBold от края первой буквы до края последней чуть уже
-  суммы advances (`hookTextWidth`; в продукте 0 — без поправки); мягкая тень — тёмная
+  ×1,25 (`explicitHookGrowth`, кегль 153), поля 54 px (строка ≤ 90 % ширины), ширина строки — сумма advances Fira ExtraBold
+  без поправки (`hookTextWidth`; W2.3 убрал `widthFactor` 0,82 W2.2 — калибровка по уже ужатой строке); мягкая тень — тёмная
   размытая копия текста (`shadowTags`: 65 %, `\blur6`, сдвиг 4 px) перед ним у still/select/typewriter.
   `textBlock`/`blockOf` (`explicit_hook.go`): низ хука (и темы) — всегда в верхних `explicitTextBottom` 38 % кадра
   (над лицом), при субтитрах одновременно с ним — ещё место под их фактическим числом строк + `hook.gap`; хук
@@ -372,9 +371,10 @@ part) до звука следующего, если пауза ≤ 0,5 с, ин
   `TestJointEndingNotIntoRemoved`, `TestJointEnding`, `TestFindPausesWithoutEndings`, с ffmpeg — `TestRenderWithFFmpeg`
   (субтитр под хуком: полоса от его отступа после ухода рамки select — `subtitles.SelectFrameGone`), `TestRenderGradeWithFFmpeg` (светлый верх →
   верх темнее низа > 10 и без зума, и с зумом 1,3).
-- Правки render и замеров по живому прогону 04.12 (W2.3). Ширина хука и темы: `explicitHookWidth` 0,99 — замер кадра:
-  16 заглавных при 88 % оценены 1017 × 0,88 = 895 px, нарисованы 886 (0,82 W2.2 снято со строки, уже ужатой до 82 %:
-  render считал, что строка влезает, libass молча переносил её в третью строку); `\q2` во всех событиях текста хука и
+- Правки render и замеров по живому прогону 04.12 (W2.3). Ширина хука и темы: поправка `widthFactor` убрана — libass
+  рисует строку на 0,99–1,01 суммы advances (Mac: 16 заглавных при 88 % — оценка 895 px, нарисовано 886; CI:
+  1,004–1,007); 0,82 W2.2 снято со строки, уже ужатой до 82 %: render считал, что строка влезает, libass молча переносил
+  её в третью строку; `\q2` во всех событиях текста хука и
   темы (`stillEvents`, select — через `selectHook.look` `noWrap` в explicit-пути, продуктовый `selectEvents` не меняется,
   typewriter — как был). `subtitles.FitExplicitLine` (`ExplicitLineFit`: ширина в полный размер, место 90 %, наименьший
   масштаб `hookMinScale` 50 %) → `reel.WidthErrors` (`fit.go`): строка шире места даже при наименьшем масштабе —
@@ -398,7 +398,7 @@ part) до звука следующего, если пауза ≤ 0,5 с, ин
   размечает новый transcript.json и дописывает метки в старый без `-force` (`Preparer.remark`, если все три файла есть и
   метки изменились; иначе `ErrTranscriptExists`; id не меняются); measure считает `suspect_words` сам по
   transcript.json + levels.json исходника (`SuspectWords`, каждое вхождение в рилс). Проверка —
-  `subtitles.TestExplicitTwoLineTopic` (19 + 18 заглавных → 2 строки, ≤ 90 %, 80–85 %), `TestExplicitHookNoWrap`,
+  `subtitles.TestExplicitTwoLineTopic` (19 + 18 заглавных → 2 строки, ≤ 90 %, 80–85 %: 83 %), `TestExplicitHookNoWrap`,
   `TestFitExplicitLine`, `TestExplicitMinOverlap`, с ffmpeg — `TestHookWidthWithFFmpeg` (ширина персиковых пикселей
   каждой строки = оценка ± 3 %, третьей строки нет); `reel.TestUnderHook`, `TestWidthErrors`, `TestWarnings`,
   `TestTeaserZoom`, `TestMarkSuspects`, `TestSuspectWordsOfTheReel`, `TestPrepareMarksSuspects`,

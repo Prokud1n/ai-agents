@@ -871,8 +871,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The hook and the topic of `reel render` (W2.3): the width of a line of Fira Sans Extra Condensed ExtraBold is
-  estimated as libass draws it (×0.99 of its advances; the ×0.82 of W2.2 was measured on a line already made smaller),
-  so a topic of two lines of about 19 characters stays in two lines within 90 % of the width at about 84 % of its size
+  estimated as libass draws it (the sum of its advances; the ×0.82 of W2.2 was measured on a line already made smaller),
+  so a topic of two lines of about 19 characters stays in two lines within 90 % of the width at about 83 % of its size
   instead of being wrapped by libass into a third line; no line of the hook or the topic is ever wrapped (`\q2`). A
   subtitle shown with the hook or the topic for less than 0.25 s stands at its own place (`under_hook` empty) and does
   not make the hook or the topic smaller — no jump of 200 px to the next subtitle. A pause inside the teaser is counted
