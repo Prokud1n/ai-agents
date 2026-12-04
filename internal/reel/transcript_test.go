@@ -43,7 +43,6 @@ func TestNewTranscript(t *testing.T) {
 	assert.InDelta(t, 6.0, got.Duration, 1e-9)
 	assert.Equal(t, src.Text, got.Text)
 	assert.Same(t, loudness, got.Loudness)
-
 }
 
 func TestNewTranscriptEmpty(t *testing.T) {

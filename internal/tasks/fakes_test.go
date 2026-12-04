@@ -68,7 +68,7 @@ func (e *fakeExecutor) Execute(_ context.Context, data *ExecuteData) (Output, er
 	}
 
 	if len(e.results) == 0 {
-		return Output{Text: "draft"}, nil
+		return Output{Text: testDraftText}, nil
 	}
 
 	r := e.results[0]
