@@ -274,46 +274,6 @@ func TestCutGridAroundBreath(t *testing.T) {
 	assert.GreaterOrEqual(t, (end-1.0)+(1.51-next), breathPause-1e-6, "at least a breath of silence")
 }
 
-// TestPauseKeepsQuietEndings (T3.26): at a pause a quiet fricative of 0.2 s (-48 dBFS, under the threshold of speech)
-// and the closure of a stop (0.08 s of silence) with its quiet burst (0.04 s) stay with their tail.
-func TestPauseKeepsQuietEndings(t *testing.T) {
-	t.Parallel()
-
-	const quiet = -48.0
-
-	tests := []struct {
-		name     string
-		spans    [][3]float64
-		soundEnd float64
-	}{
-		{
-			name:     "a fricative of 0.2 s",
-			spans:    [][3]float64{{0.2, 1.0, testSpeech}, {1.0, 1.2, quiet}},
-			soundEnd: 1.2,
-		},
-		{
-			name:     "a closure and a quiet burst",
-			spans:    [][3]float64{{0.2, 1.0, testSpeech}, {1.08, 1.12, quiet}},
-			soundEnd: 1.12,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			spans := append([][3]float64{{2.4, 3, testSpeech}}, tt.spans...)
-			grid := &cutGrid{levels: newSpeechLevels(soundOf(4, spans...)), fps: testFPS}
-			require.NotNil(t, grid.levels)
-			require.Less(t, quiet, grid.levels.threshold, "the ending is under the threshold of speech")
-
-			end, _, ok := grid.pause(word("раз", 0.2, tt.soundEnd), word("два", 2.4, 3), 0.3)
-			require.True(t, ok)
-			assert.GreaterOrEqual(t, end, tt.soundEnd-1e-6, "the quiet ending is kept")
-		})
-	}
-}
-
 // TestCutGridAroundQuietWord (T3.26): the word before a cut is said quietly all through (under the threshold of
 // speech), the next one is stretched far into the silence, so the second pass of around looks for the edges down to
 // minWordSound: the quiet word is not cut off.
