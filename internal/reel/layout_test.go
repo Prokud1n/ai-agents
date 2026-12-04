@@ -148,7 +148,8 @@ func assertLayout(t *testing.T, l *reelLayout, transcript *Transcript) {
 	for i, p := range l.parts {
 		assert.InDelta(t, at, p.ReelStart, 1e-3, "part %d starts where the one before ends", i)
 		assert.InDelta(t, math.Round(p.SrcStart*testRate)/testRate, p.SrcStart, 1e-3, "part %d on the grid", i)
-		assert.InDelta(t, p.SrcEnd-p.SrcStart, p.ReelEnd-p.ReelStart, 1e-3)
+		// Four times, each rounded to milliseconds: the lengths may differ by 1 ms.
+		assert.InDelta(t, p.SrcEnd-p.SrcStart, p.ReelEnd-p.ReelStart, 2e-3, "part %d as long as its piece", i)
 		at = p.ReelEnd
 	}
 
