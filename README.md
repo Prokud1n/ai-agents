@@ -525,7 +525,8 @@ queued → running → awaiting_approval → approved | rejected
 - `/reel`: каталог `edits/<slug>/` (slug — имя файла; занят — `-2`, `-3`), симлинк исходника `src.<ext>`, транскрипция
   (`reel transcribe`); затем до 3 кругов: монтажёр пишет `vN/brief.md` и `vN/cut.json` → `reel validate` (ошибки — тому
   же монтажёру, до 2 раз) → `reel render` → `reel measure`, `retranscribe`, `frames` → контролёр пишет `vN/review.md`
-  с вердиктом `APPROVED` (стоп) или `CHANGES` (следующий круг с его находками). В чате — строка на круг и итог.
+  с вердиктом `APPROVED` (стоп; если у MEDIUM есть правка `cut.json` и это был не третий круг — ещё доп. круг с ней)
+  или `CHANGES` (следующий круг с его находками). В чате — строка на круг и итог.
 - `/reel-fix <slug> <правка>`: новый круг от последней версии с правкой тренера, затем контролёр; до 2 кругов.
 
 **Результаты** — `edits/<slug>/` (в `.gitignore`): `report.md` (лучшая версия: APPROVED, иначе с наименьшим числом
