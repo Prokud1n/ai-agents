@@ -58,7 +58,8 @@ func TestApplicationWiresGatewayToTasks(t *testing.T) {
 
 // TestTaskRoutes builds the routes put into tasks.RoutesGroup: without the group tag (or the route left out of its
 // module) the tasks would silently go to the agents' model. The real ideas.Module is built with empty dependencies
-// (its constructors do no I/O). The product editor and its route were removed (W3.1): only the idea cards are routed.
+// (its constructors do no I/O). The product editor was removed (W3.1): the editor's tasks go to teamchat.EditorRoute,
+// which fails them at once with an honest answer.
 func TestTaskRoutes(t *testing.T) {
 	t.Parallel()
 
@@ -66,6 +67,7 @@ func TestTaskRoutes(t *testing.T) {
 
 	app := fxtest.New(t,
 		ideas.Module,
+		teamchat.EditorRoute,
 		fx.Supply(&postgres.Client{}, &agents.Runtime{}, slog.New(slog.DiscardHandler)),
 		fx.Invoke(fx.Annotate(func(group []tasks.Route) { routes = group }, fx.ParamTags(tasks.RoutesGroup))),
 	)
@@ -77,9 +79,18 @@ func TestTaskRoutes(t *testing.T) {
 		byKey[r.Agent+"/"+r.Kind] = r.Executor
 	}
 
-	require.Len(t, byKey, 1)
+	require.Len(t, byKey, 2)
 	assert.IsType(t, &ideas.Executor{}, byKey[ideas.AgentName+"/"+ideas.TaskKind])
 
-	_, err := tasks.NewRoutingExecutor(nil, routes)
+	editor, ok := byKey[string(gateway.EditorRole)+"/"]
+	require.True(t, ok, "every task of the editor is routed")
+
+	_, err := editor.Execute(t.Context(), &tasks.ExecuteData{})
+
+	var permanent *tasks.PermanentError
+	require.ErrorAs(t, err, &permanent, "the editor's task fails at once, without retries or the agents' model")
+	assert.NotEmpty(t, permanent.Message)
+
+	_, err = tasks.NewRoutingExecutor(nil, routes)
 	require.NoError(t, err, "the routes do not overlap")
 }

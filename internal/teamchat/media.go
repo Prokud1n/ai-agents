@@ -13,8 +13,8 @@ func (*Handler) WantsMedia(*gateway.Event) bool {
 	return false
 }
 
-// handleMedia answers a file without storing it: a video (to any bot) — the editing is paused, send the source to
-// the owner directly; a voice message or a video note — dictate the text; a photo or an audio file — not processed.
+// handleMedia answers a file without storing it: a video (to any bot, a caption is not mentioned) — the editing is
+// paused, send the source to the owner directly; a voice message or a video note — dictate the text; a photo or an audio file — not processed.
 func (h *Handler) handleMedia(ctx context.Context, event *gateway.Event) error {
 	h.log.InfoContext(ctx, "teamchat: file not accepted", "event", event)
 
@@ -25,7 +25,7 @@ func (h *Handler) handleMedia(ctx context.Context, event *gateway.Event) error {
 func mediaRefusal(event *gateway.Event) string {
 	switch event.Media.Type {
 	case gateway.VideoMediaType:
-		return withCaptionNote(editingPausedText, event.Text)
+		return editingPausedText
 	case gateway.VoiceMediaType, gateway.VideoNoteMediaType:
 		return voiceText
 	default:

@@ -170,6 +170,12 @@ func (h *Handler) handleMessage(ctx context.Context, event *gateway.Event) error
 		return h.reply(ctx, event.Target, event, text)
 	}
 
+	// A reply to the editor's message addressed to another bot (a mention): the editor's old video draft is not
+	// revised any more, and the reply is not a new task of the other bot either.
+	if event.ReplyToMessageID != 0 && event.ReplyToRole == gateway.EditorRole {
+		return h.reply(ctx, gateway.EditorRole, event, editingPausedText)
+	}
+
 	if event.ReplyToMessageID != 0 {
 		handled, err := h.revise(ctx, event)
 		if handled || err != nil {

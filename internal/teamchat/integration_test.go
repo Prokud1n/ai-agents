@@ -301,6 +301,14 @@ func TestIntegrationVideoNotDownloaded(t *testing.T) {
 			assert.Equal(t, testSourcesTopicID, params.MessageThreadID)
 		}
 	}
+
+	// No task was made for the video: Create with the same source makes the first one (last, so the scripted run of
+	// this lookup task cannot add answers to the checks above).
+	_, created, err := env.service.Create(t.Context(), &tasks.CreateTaskData{
+		Agent: string(gateway.EditorRole), Input: "lookup", Source: tasks.Source{ChatID: env.groupID, MessageID: videoMessageID},
+	})
+	require.NoError(t, err)
+	assert.True(t, created, "the video has no task")
 }
 
 // TestIntegrationStopOrder: on stop the gateway (no new events) and the workers stop before the handler and

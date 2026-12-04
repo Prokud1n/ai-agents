@@ -170,9 +170,11 @@ start-хуке, чтобы их не ограничивал `APP_START_TIMEOUT`.
 задача позже. Продуктовый Монтажёр (`agents/editor`, `editplan`, `editor`, `editlocal`, `mediaworker`, `media`,
 `cmd/media-worker`, `cmd/edit-local`, `cmd/roughcut`, `cmd/subtitles`, `make edit`, сервис `media-worker`, переменные
 `EDITOR_*`/`MEDIA_*`/`MEDIA_WORKER_*`/`REELS_HANDLE*`/`REELS_END_CARD`) удалён. В Telegram бот Монтажёра остаётся (токен,
-роль, приветствия): на видео (любому боту), текст и реплай Монтажёру — `teamchat.editingPausedText` без скачивания и
-задачи, «Правки» под старым видео-черновиком — тот же текст, решение по нему уходит в «Продакшн»
-(`Notifier.productionTopicID`). Таблицы задач и `task_versions.media_key` в БД остались (миграции не трогаются),
+роль, приветствия): на видео (любому боту, подпись не упоминается), текст и реплай Монтажёру, реплай на его сообщение
+с упоминанием другого бота (`ReplyToRole` — до `revise`) — `teamchat.editingPausedText` без скачивания и задачи,
+«Правки» под старым видео-черновиком — тот же текст, решение по нему уходит в «Продакшн»
+(`Notifier.productionTopicID`). Задачи `editor` (оставшиеся в очереди) — маршрут `teamchat.EditorRoute`:
+`PermanentError` с тем же текстом, без модели (`internal.TestTaskRoutes`). После деплоя W3.1 — `/onboard`. Таблицы задач и `task_versions.media_key` в БД остались (миграции не трогаются),
 `pilot` считает и старые задачи `editor`. `internal/editjob` — только `CheckTopbar`/`CheckHandle` (их зовут
 `internal/reel` и `internal/subtitles`; перенос — W3.2). `internal/roughcut`, `internal/subtitles`,
 `internal/providers/ffmpeg` — библиотеки `reel render`; код, нужный только удалённому конвейеру, вычищается в W3.2.

@@ -21,11 +21,14 @@ import (
 // The decoration is outside fx.Module on purpose: a decorator applies to its own scope and the scopes below it,
 // so only at the level of the application options does it reach gateway.Module.
 //
+// The editor's tasks (queued before W3.1) fail at once with an honest answer (EditorRoute in tasks.RoutesGroup).
+//
 // The command menu of the group (gateway.Menu) is replaced the same way. The weekly pilot report runs when
 // PILOT_REPORT_WEEKDAY and PILOT_REPORT_TIME are set; the module needs pilot.Module.
 var Module = fx.Options(
 	fx.Module("teamchat",
 		fx.Provide(newHandler, newNotifier, newTechReporter, newWeeklyReport),
+		EditorRoute,
 		fx.Invoke(func(*WeeklyReport) {}),
 	),
 	fx.Decorate(useHandler, useMenu),

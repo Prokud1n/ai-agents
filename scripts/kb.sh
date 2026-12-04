@@ -28,7 +28,7 @@ ROOT=$PWD
 ROOT_PHYSICAL=$(pwd -P)
 HOST_ROOT="$ROOT/kb"
 
-# image_older_than_code — общая с scripts/edit.sh проверка «образ старше кода».
+# image_older_than_code — проверка «образ старше кода» (scripts/image-age.sh).
 # shellcheck source=scripts/image-age.sh
 . "$ROOT/scripts/image-age.sh"
 

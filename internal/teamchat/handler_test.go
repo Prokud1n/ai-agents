@@ -155,6 +155,12 @@ func TestHandlerMessages(t *testing.T) {
 			expected: handlerCalls{texts: []sentText{reply(gateway.EditorRole, editingPausedText)}},
 		},
 		{
+			name: "reply to the editor's old video draft mentioning the copywriter: the editing is paused, no revision or task",
+			event: repliedRole(withTarget(replyTo(messageEvent("@copy_bot убери первые 3 секунды"), testDraftID),
+				gateway.CopywriterRole), gateway.EditorRole),
+			expected: handlerCalls{texts: []sentText{reply(gateway.EditorRole, editingPausedText)}},
+		},
+		{
 			name:     "designer is not connected: a fixed answer, no task",
 			event:    withTarget(replyTo(messageEvent("обложку"), 55), gateway.DesignerRole),
 			expected: handlerCalls{texts: []sentText{reply(gateway.DesignerRole, stubTexts[gateway.DesignerRole])}},
@@ -256,9 +262,9 @@ func TestHandlerMessages(t *testing.T) {
 			expected: handlerCalls{texts: []sentText{reply(gateway.EditorRole, voiceText)}},
 		},
 		{
-			name:     "video with a caption for the marketer: the editing is paused, the caption is not taken",
+			name:     "video with a caption for the marketer: the editing is paused",
 			event:    withMedia(messageEvent("смонтируй"), gateway.VideoMediaType),
-			expected: handlerCalls{texts: []sentText{reply(gateway.MarketerRole, editingPausedText+captionNote)}},
+			expected: handlerCalls{texts: []sentText{reply(gateway.MarketerRole, editingPausedText)}},
 		},
 		{
 			name:     "photo is not processed yet",

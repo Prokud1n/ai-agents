@@ -88,9 +88,9 @@ func TestHandlerMedia(t *testing.T) {
 			expected: []sentText{reply(gateway.EditorRole, editingPausedText)},
 		},
 		{
-			name:     "video with a caption: the caption is not taken either",
+			name:     "video with a caption: the same answer, the caption is not mentioned",
 			event:    mediaEvent(" первые 3 секунды убрать ", gateway.EditorRole, videoMedia(gateway.VideoMediaType)),
-			expected: []sentText{reply(gateway.EditorRole, editingPausedText+captionNote)},
+			expected: []sentText{reply(gateway.EditorRole, editingPausedText)},
 		},
 		{
 			name:     "video above TELEGRAM_MAX_FILE_SIZE: the same answer",
